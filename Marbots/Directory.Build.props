@@ -17,5 +17,13 @@
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/DotNetVibeCoderz/Vibe_Dev</RepositoryUrl>
     <PackageTags>ai;agents;multi-agent;llm;mcp;a2a;orchestration</PackageTags>
+    <PackageProjectUrl>https://github.com/DotNetVibeCoderz/Vibe_Dev/tree/main/Marbots</PackageProjectUrl>
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Package icon (assets/icon.svg rendered to 256 px) and the NuGet README for every packable project. -->
+    <None Include="$(MSBuildThisFileDirectory)assets/icon.png" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)assets/nuget-readme.md" Condition="!Exists('$(MSBuildProjectDirectory)/README.md')" Pack="true" PackagePath="\README.md" Visible="false" />
+  </ItemGroup>
 </Project>
