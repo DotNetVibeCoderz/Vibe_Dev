@@ -600,11 +600,45 @@ public sealed partial class AgentSession : IAsyncDisposable
         if (addMarker) AppendMessage(Message.User("[Request interrupted by user]", isMeta: true));
     }
 
+    // ---------------- moving a running foreground shell to the background (Ctrl+B) ----------------
+
+    private TaskCompletionSource _backgroundSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _foregroundShells;
+
+    /// <summary>Foreground shell commands currently running in this session tree.</summary>
+    public int ForegroundShellCount => Volatile.Read(ref Root._foregroundShells);
+
+    internal Task EnterForegroundShell()
+    {
+        Interlocked.Increment(ref _foregroundShells);
+        return Volatile.Read(ref _backgroundSignal).Task;
+    }
+
+    internal void ExitForegroundShell() => Interlocked.Decrement(ref _foregroundShells);
+
+    /// <summary>Moves the running foreground shell commands to the background (they notify when they finish);
+    /// returns false when none was running.</summary>
+    public bool RequestBackground()
+    {
+        var root = Root;
+        if (root.ForegroundShellCount == 0) return false;
+        Interlocked.Exchange(ref root._backgroundSignal, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+        return true;
+    }
+
+    /// <summary>Scales retry waits (tests only).</summary>
+    internal static double RetryDelayScale { get; set; } = 1;
+
+    /// <summary>Unattended retry applies: explicit setting, <c>DOTCODE_UNATTENDED_RETRY</c>, else non-interactive hosts.</summary>
+    public bool UnattendedRetryEnabled =>
+        Runtime.Settings.UnattendedRetry ?? (Environment.GetEnvironmentVariable("DOTCODE_UNATTENDED_RETRY") is { Length: > 0 } env ? env is "1" or "true" : !Runtime.Options.Interactive);
+
     /// <summary>Streams one model call with retry/backoff for transient errors and model fallback chains.</summary>
     private async Task<(Message Assistant, StopReason Reason, Usage Usage)> CallModelAsync(CancellationToken ct)
     {
         const int maxRetries = 8;
         var attempt = 0;
+        var unattendedWaited = TimeSpan.Zero;
         var fallbackIndex = 0;
         IReadOnlyList<string>? chain = null;
         var compactedForLength = false;
@@ -670,7 +704,7 @@ public sealed partial class AgentSession : IAsyncDisposable
                 if (ex.Retryable && attempt < maxRetries)
                 {
                     attempt++;
-                    var delay = ex.RetryAfter ?? TimeSpan.FromSeconds(Math.Min(60, 0.5 * Math.Pow(2, attempt)) + Random.Shared.NextDouble());
+                    var delay = (ex.RetryAfter ?? TimeSpan.FromSeconds(Math.Min(60, 0.5 * Math.Pow(2, attempt)) + Random.Shared.NextDouble())) * RetryDelayScale;
                     Emit(new RetryEvent(attempt, maxRetries, delay.TotalSeconds, ex.Message));
                     await Task.Delay(delay, ct).ConfigureAwait(false);
                     continue;
@@ -687,6 +721,23 @@ public sealed partial class AgentSession : IAsyncDisposable
                         continue;
                     }
                     catch (InvalidOperationException) { }
+                }
+                // Unattended: rate limits and overload are temporary, so a run nobody watches keeps waiting (bounded).
+                if (ex.Code is "rate_limit" or "overloaded" && UnattendedRetryEnabled)
+                {
+                    var budget = TimeSpan.FromMinutes(Math.Max(1, Runtime.Settings.UnattendedRetryMaxMinutes ?? 60));
+                    if (unattendedWaited < budget)
+                    {
+                        attempt++;
+                        var wait = ex.RetryAfter ?? TimeSpan.FromSeconds(60);
+                        wait = TimeSpan.FromSeconds(Math.Clamp(wait.TotalSeconds, 5, 300));
+                        if (wait > budget - unattendedWaited) wait = budget - unattendedWaited;
+                        unattendedWaited += wait;
+                        var scaled = wait * RetryDelayScale;
+                        Emit(new RetryEvent(attempt, maxRetries, scaled.TotalSeconds, $"{ex.Message} (unattended retry: waited {TextUtil.FormatDuration(unattendedWaited)} of {TextUtil.FormatDuration(budget)})"));
+                        await Task.Delay(scaled, ct).ConfigureAwait(false);
+                        continue;
+                    }
                 }
                 throw;
             }
@@ -898,6 +949,8 @@ public sealed partial class AgentSession : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         if (!IsSubagent) Scheduler.Dispose();
+        _hookWatchers?.Dispose();
+        _localSessions?.Dispose();
         if (!IsSubagent && Runtime.Hooks.Has(HookEvents.SessionEnd))
             await Runtime.Hooks.RunAsync(HookEvents.SessionEnd, "exit", w => w.WriteString("reason", "exit"), Id, Store?.FilePath ?? "", CancellationToken.None).ConfigureAwait(false);
         Store?.Dispose();
@@ -907,8 +960,43 @@ public sealed partial class AgentSession : IAsyncDisposable
     public AgentSession CreateSubagent(AgentDefinition definition, string toolUseId, ResolvedModel model, Util.WorktreeInfo? worktree = null) =>
         new(Runtime, Guid.NewGuid().ToString(), model, this) { AgentDefinition = definition, ParentToolUseId = toolUseId, Worktree = worktree ?? Worktree };
 
+    private Hooks.HookWatchers? _hookWatchers;
+    private Background.LocalSessions? _localSessions;
+
+    /// <summary>Runs an informational hook event (output only surfaces system messages). Safe to discard.</summary>
+    public async Task<HookOutcome> FireHookAsync(string eventName, string? matchValue, Action<System.Text.Json.Utf8JsonWriter> payload, CancellationToken ct = default)
+    {
+        if (!Runtime.Hooks.Has(eventName)) return HookOutcome.None;
+        try
+        {
+            var outcome = await Runtime.Hooks.RunAsync(eventName, matchValue, payload, Id, Store?.FilePath ?? "", ct).ConfigureAwait(false);
+            foreach (var m in outcome.SystemMessages) Emit(new NoticeEvent(NoticeLevel.Warning, m));
+            return outcome;
+        }
+        catch (OperationCanceledException) { return HookOutcome.None; }
+    }
+
+    /// <summary>InstructionsLoaded for every memory file in the prompt (session start, after compaction).</summary>
+    internal async Task FireInstructionsLoadedAsync(string reason, CancellationToken ct)
+    {
+        if (!Runtime.Hooks.Has(HookEvents.InstructionsLoaded)) return;
+        foreach (var file in Runtime.Memory)
+            await FireHookAsync(HookEvents.InstructionsLoaded, reason, w =>
+            {
+                w.WriteString("file_path", file.Path);
+                w.WriteString("memory_type", file.Scope.ToString());
+                w.WriteString("load_reason", reason);
+            }, ct).ConfigureAwait(false);
+    }
+
     public async Task FireSessionStartAsync(string source, CancellationToken ct)
     {
+        if (!IsSubagent)
+        {
+            _hookWatchers ??= Hooks.HookWatchers.Start(this);
+            _localSessions ??= Background.LocalSessions.Register(this);
+            await FireInstructionsLoadedAsync("session_start", ct).ConfigureAwait(false);
+        }
         if (!Runtime.Hooks.Has(HookEvents.SessionStart)) return;
         var hook = await Runtime.Hooks.RunAsync(HookEvents.SessionStart, source, w => w.WriteString("source", source), Id, Store?.FilePath ?? "", ct).ConfigureAwait(false);
         foreach (var ctx in hook.AdditionalContext)

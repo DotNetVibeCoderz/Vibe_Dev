@@ -13,6 +13,8 @@ dotcode -c -p "sekarang tambahkan test-nya"      # lanjutkan sesi terakhir
 
 Bila turn memulai shell atau agent latar belakang (`run_in_background`), `-p` menunggunya dan membiarkan model menangani notifikasinya sebelum mencetak hasil akhir; stderr menampilkan `Waiting for N background tasks…`. Monitor tidak ditunggu. Lihat [Pekerjaan latar belakang](tools.md#pekerjaan-latar-belakang-dan-notifikasi).
 
+Rate limit (429) dan overload (529) tidak mengakhiri run tanpa pengawasan: setelah retry biasa dan model fallback, `-p` dan `dotcode serve` terus menunggu (menghormati Retry-After, 5 detik–5 menit per tunggu) hingga `unattendedRetryMaxMinutes` (60). Matikan dengan `"unattendedRetry": false`.
+
 ## Format output
 
 | Format | Output |

@@ -145,11 +145,17 @@ public sealed class TaskCreateTool : TaskToolBase
         """);
     public override string DisplayName(JsonElement input, AgentSession s) => "Create Task";
 
-    public override Task<ToolResult> ExecuteAsync(JsonElement input, ToolContext ctx, CancellationToken ct)
+    public override async Task<ToolResult> ExecuteAsync(JsonElement input, ToolContext ctx, CancellationToken ct)
     {
+        var hook = await ctx.Session.FireHookAsync(Hooks.HookEvents.TaskCreated, null, w =>
+        {
+            w.WriteString("task_subject", Str(input, "subject"));
+            w.WriteString("task_description", Str(input, "description"));
+        }, ct).ConfigureAwait(false);
+        if (hook.Block) return ToolResult.Error($"TaskCreated hook refused the task: {hook.Reason}");
         var t = ctx.Session.Root.Tasks.Create(Str(input, "subject"), Str(input, "description"), input.GetString("activeForm"));
         Publish(ctx);
-        return Task.FromResult(ToolResult.Ok($"Task #{t.Id} created successfully: {t.Subject}", $"Task #{t.Id}: {t.Subject}"));
+        return ToolResult.Ok($"Task #{t.Id} created successfully: {t.Subject}", $"Task #{t.Id}: {t.Subject}");
     }
 }
 
@@ -175,17 +181,27 @@ public sealed class TaskUpdateTool : TaskToolBase
         """);
     public override string DisplayName(JsonElement input, AgentSession s) => "Update Task";
 
-    public override Task<ToolResult> ExecuteAsync(JsonElement input, ToolContext ctx, CancellationToken ct)
+    public override async Task<ToolResult> ExecuteAsync(JsonElement input, ToolContext ctx, CancellationToken ct)
     {
         var board = ctx.Session.Root.Tasks;
         var id = TaskId(input);
         if (input.GetString("status") == "in_progress" && board.Get(id) is { } pending && board.OpenBlockers(pending) is { Count: > 0 } blockers)
-            return Task.FromResult(ToolResult.Error($"Task #{id} is blocked by {string.Join(", ", blockers.Select(b => "#" + b))}; finish those first or remove the dependency."));
-        if (board.Update(id, input) is { } error) return Task.FromResult(ToolResult.Error(error));
+            return ToolResult.Error($"Task #{id} is blocked by {string.Join(", ", blockers.Select(b => "#" + b))}; finish those first or remove the dependency.");
+        if (input.GetString("status") == "completed" && board.Get(id) is { Status: not "completed" } done)
+        {
+            var hook = await ctx.Session.FireHookAsync(Hooks.HookEvents.TaskCompleted, null, w =>
+            {
+                w.WriteString("task_id", done.Id);
+                w.WriteString("task_subject", done.Subject);
+                w.WriteString("task_description", done.Description);
+            }, ct).ConfigureAwait(false);
+            if (hook.Block) return ToolResult.Error($"TaskCompleted hook refused to mark task #{id} completed: {hook.Reason}");
+        }
+        if (board.Update(id, input) is { } error) return ToolResult.Error(error);
         Publish(ctx);
         var status = input.GetString("status");
-        return Task.FromResult(ToolResult.Ok(status == "deleted" ? $"Task #{id} deleted" : $"Updated task #{id}{(status is null ? "" : " status → " + status)}",
-            status is null ? $"Task #{id} updated" : $"Task #{id} → {status}"));
+        return ToolResult.Ok(status == "deleted" ? $"Task #{id} deleted" : $"Updated task #{id}{(status is null ? "" : " status → " + status)}",
+            status is null ? $"Task #{id} updated" : $"Task #{id} → {status}");
     }
 }
 

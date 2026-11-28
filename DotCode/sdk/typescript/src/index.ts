@@ -407,6 +407,8 @@ export class DotCodeSession {
 
   /** Cancels the running turn. */
   async abort(): Promise<void> { await this.call("session.abort"); }
+  /** Moves the shell commands the running turn waits on to the background (Ctrl+B in the terminal); false when none ran. */
+  async background(): Promise<boolean> { return (await this.call<{ moved: boolean }>("session.background")).moved; }
   async setModel(model: string): Promise<void> { await this.call("session.setModel", { model }); this.model = model; }
   async setPermissionMode(mode: PermissionMode): Promise<void> { await this.call("session.setMode", { mode }); }
   async setReasoningEffort(effort: ReasoningEffort): Promise<void> { await this.call("session.setEffort", { effort }); }

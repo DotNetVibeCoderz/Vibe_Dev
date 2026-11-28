@@ -93,6 +93,8 @@ public static class Compactor
         session.Emit(new ContextCompactedEvent(before, after, automatic));
         _ = usage;
 
+        // The memory files are part of the rebuilt prompt again.
+        await session.FireInstructionsLoadedAsync("compact", ct).ConfigureAwait(false);
         if (session.Runtime.Hooks.Has(HookEvents.PostCompact))
         {
             var summaryText = summary.ToString().Trim();

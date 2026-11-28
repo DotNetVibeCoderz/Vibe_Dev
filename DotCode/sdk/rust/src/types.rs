@@ -112,6 +112,7 @@ pub enum BuiltinTool {
     CronList,
     CronDelete,
     ScheduleWakeup,
+    ListAgents,
 }
 
 impl BuiltinTool {
@@ -149,6 +150,7 @@ impl BuiltinTool {
             BuiltinTool::CronList => "CronList",
             BuiltinTool::CronDelete => "CronDelete",
             BuiltinTool::ScheduleWakeup => "ScheduleWakeup",
+            BuiltinTool::ListAgents => "ListAgents",
         }
     }
 

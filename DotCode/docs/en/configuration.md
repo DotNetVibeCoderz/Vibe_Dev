@@ -79,6 +79,9 @@ For migration, DotCode also reads Claude Code's project `.claude/settings*.json`
   "idleCompaction": true,                   // compact a 100k+ token chat idle for 55 min before a 1h cache expires
   "idleCompactMinTokens": 100000, "idleCompactAfterMinutes": 55,
   "taskTools": false,                       // TaskCreate/TaskUpdate/TaskList/TaskGet instead of TodoWrite
+  "unattendedRetry": true,                  // keep waiting through 429/529 after normal retries (default: on in -p/serve, off in the TUI)
+  "unattendedRetryMaxMinutes": 60,          // total wait budget per model call
+  "localMessaging": true,                   // other local DotCode sessions can ListAgents/SendMessage this one (default: TUI only)
   "toolSearchThreshold": 40,                // defer MCP tool schemas behind ToolSearch above this many (0 always, -1 never)
   "subagentEffort": "low",                  // default effort for subagents
   "budget": { "maxUsdPerSession": 5, "action": "warn" },

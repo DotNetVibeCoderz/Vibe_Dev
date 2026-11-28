@@ -203,4 +203,71 @@ public sealed class BackgroundTests : IDisposable
         Assert.Contains("Monitor", names);
         Assert.Contains("TaskStop", names);
     }
+
+    [Fact]
+    public async Task A_running_foreground_command_can_be_moved_to_the_background()
+    {
+        var cmd = J(SleepThen("moved-done", 3));
+        await using var runtime = Runtime($$$"""
+            {"responses":[
+              {"toolCalls":[{"name":"{{{Shell}}}","input":{"command":{{{cmd}}}}}]},
+              {"match":"moved this command to the background","text":"carrying on"},
+              {"match":"moved-done","text":"it finished"}]}
+            """);
+        var session = runtime.CreateSession(persist: false);
+        session.Title = "fixed";
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var turn = session.RunTurnAsync("run it");
+        for (var i = 0; i < 100 && session.ForegroundShellCount == 0; i++) await Task.Delay(50);
+        Assert.True(session.RequestBackground());
+        var first = await turn;
+        Assert.Equal("carrying on", first.Text);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2.5), $"turn waited {sw.Elapsed}");
+        Assert.Equal(0, session.ForegroundShellCount);
+        Assert.Single(runtime.BackgroundShells.Shells);
+        var final = await session.ContinueWithBackgroundAsync(first, null, CancellationToken.None);
+        Assert.Equal("it finished", final.Text);
+        Assert.False(session.RequestBackground());
+    }
+
+    [Fact]
+    public async Task Local_sessions_list_and_message_each_other()
+    {
+        LocalSessions.LiveDirOverride = Path.Combine(_dir, "live");
+        try
+        {
+            var settings = ""","localMessaging":true""";
+            await using var ra = RuntimeWith("""
+                {"responses":[{"toolCalls":[{"name":"ListAgents","input":{}}]},{"match":"beta-session","toolCalls":[{"name":"SendMessage","input":{"to":"beta-session","message":"please rebase on main"}}]},{"text":"sent"}]}
+                """, settings, "a.json");
+            await using var rb = RuntimeWith("""{"responses":[]}""", settings, "b.json");
+            var a = ra.CreateSession(persist: false);
+            a.Title = "alpha-session";
+            var b = rb.CreateSession(persist: false);
+            b.Title = "beta-session";
+            await a.FireSessionStartAsync("startup", CancellationToken.None);
+            await b.FireSessionStartAsync("startup", CancellationToken.None);
+
+            var turn = await a.RunTurnAsync("tell beta");
+            Assert.Equal("sent", turn.Text);
+            Assert.True(await b.WaitForInboxAsync(TimeSpan.FromSeconds(10), CancellationToken.None));
+            var parts = b.DrainInbox();
+            var text = Assert.IsType<TextPart>(Assert.Single(parts)).Text;
+            Assert.Contains("please rebase on main", text);
+            Assert.Contains("from=\"alpha-session\"", text);
+            Assert.Contains("not the user", text);
+
+            await b.DisposeAsync();
+            Assert.DoesNotContain(LocalSessions.List(a.Id), s => s.Name == "beta-session");
+        }
+        finally { LocalSessions.LiveDirOverride = null; }
+    }
+
+    private AgentRuntime RuntimeWith(string script, string extra, string file)
+    {
+        var path = Path.Combine(_dir, file);
+        File.WriteAllText(path, script);
+        var settings = $$$"""{"providers":{"mock":{"type":"mock","script":{{{J(path)}}}}},"autoCompact":false{{{extra}}}}""";
+        return AgentRuntime.Create(new RuntimeOptions { Cwd = _dir, Model = "mock:scripted", SettingsJson = settings, NoMcp = true, PersistSession = false, DangerouslySkipPermissions = true });
+    }
 }

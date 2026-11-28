@@ -44,6 +44,13 @@ internal sealed partial class App
             return;
         }
         if (ctrl && key.Key == ConsoleKey.O) { OpenTranscript(); return; }
+        // Ctrl+B while a shell command runs: keep it running in the background and let the turn go on
+        // (otherwise Ctrl+B moves the cursor back, as in the editor).
+        if (_busy && _session.ForegroundShellCount > 0 && (ctrl && key.Key == ConsoleKey.B || key.KeyChar == '\u0002'))
+        {
+            Flash(_session.RequestBackground() ? "Moved the running command to the background (/tasks to see it)" : "The command already finished");
+            return;
+        }
         // Ctrl+V (Alt+V where the terminal keeps Ctrl+V for its own text paste): attach a clipboard image.
         if ((ctrl && key.Key == ConsoleKey.V) || key.KeyChar == '\u0016' || (alt && key.Key == ConsoleKey.V)) { PasteImage(); return; }
 

@@ -35,6 +35,7 @@ Indikator kerja memutar glyph (`·✢✳✶✻✽`), menampilkan kilau pada kata
 | `Ctrl+D` | Keluar (input kosong) |
 | `↑ / ↓` | Pindah baris di input multi-baris, selain itu riwayat prompt · navigasi menu |
 | `Tab` | Terima saran |
+| `Ctrl+B` (saat perintah shell berjalan) | Pindahkan perintah ke latar belakang; turn berlanjut dan Anda diberi notifikasi saat selesai |
 | `Ctrl+V` / `Alt+V` | Lampirkan gambar dari clipboard sebagai `[Image #n]` (pakai `Alt+V` bila terminal memakai `Ctrl+V` untuk paste teks; Linux butuh `wl-clipboard` atau `xclip`) |
 | `Ctrl+O` | Buka penampil transkrip layar penuh (thinking, input dan output tool lengkap) |
 | `Ctrl+R` | Cari riwayat prompt (ketik untuk menyaring, `Ctrl+R` lagi untuk hasil lebih lama, `Enter` untuk memakai, `Esc` untuk batal) |
@@ -89,6 +90,7 @@ Tempelan panjang diringkas menjadi `[Pasted text #1 +42 lines]`.
 | `/tasks` | Shell, agent, monitor latar belakang dan prompt terjadwal (`/tasks stop <id>`) |
 | `/loop [interval] <prompt>` | Ulangi prompt setiap interval (`5m`, `1h`), atau atur jeda sendiri tanpa interval; `/loop stop` mengakhirinya — lihat [Pekerjaan latar belakang](tools.md#pekerjaan-latar-belakang-dan-notifikasi) |
 | `/review`, `/security-review` | Review perubahan kode |
+| `/code-review [low\|medium\|high] [PR#\|branch\|path] [--fix] [--comment]` | Cari bug dengan subagent baca-saja paralel, verifikasi tiap kandidat terhadap kode, laporkan yang lolos dari yang paling parah; `--fix` menerapkan yang terkonfirmasi, `--comment` memasangnya di PR (lewat `gh`). Juga berjalan di `-p` dan SDK |
 | `/status`, `/doctor` | Status sesi; diagnosis instalasi |
 | `/about` | Versi dan kredit |
 | `/exit` | Keluar |

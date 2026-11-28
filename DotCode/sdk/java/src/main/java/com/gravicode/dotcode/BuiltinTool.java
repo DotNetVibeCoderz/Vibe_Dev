@@ -32,7 +32,8 @@ public enum BuiltinTool {
     CRON_CREATE("CronCreate"),
     CRON_LIST("CronList"),
     CRON_DELETE("CronDelete"),
-    SCHEDULE_WAKEUP("ScheduleWakeup");
+    SCHEDULE_WAKEUP("ScheduleWakeup"),
+    LIST_AGENTS("ListAgents");
 
     private final String value;
 

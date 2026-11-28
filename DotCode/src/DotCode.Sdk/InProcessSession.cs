@@ -84,6 +84,7 @@ internal sealed class InProcessSession : DotCodeSession, IInteractionHandler
     }
 
     public override Task AbortAsync() { _turn?.Cancel(); return Task.CompletedTask; }
+    public override Task<bool> MoveToBackgroundAsync(CancellationToken ct = default) => Task.FromResult(_session.RequestBackground());
     public override Task SetModelAsync(string model, CancellationToken ct = default) { _session.SetModel(model); return Task.CompletedTask; }
     public override Task SetPermissionModeAsync(PermissionMode mode, CancellationToken ct = default) { _session.SetMode(mode); return Task.CompletedTask; }
     public override Task SetReasoningEffortAsync(ReasoningEffort effort, CancellationToken ct = default) { _session.Effort = effort; return Task.CompletedTask; }

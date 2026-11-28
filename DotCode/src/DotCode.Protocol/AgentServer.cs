@@ -208,6 +208,12 @@ internal sealed class ServerSession : IAsyncDisposable
                     w.WriteEndObject();
                 });
             }
+            case "session.background":
+            {
+                var h = Get(p);
+                var moved = h.Session.RequestBackground();
+                return DotCodeJson.Build(w => { w.WriteStartObject(); w.WriteBoolean("moved", moved); w.WriteEndObject(); });
+            }
             case "session.abort":
             {
                 var h = Get(p);

@@ -115,6 +115,12 @@ public sealed class AgentTool : Tool
         WorktreeInfo? worktree = null;
         if ((input.GetString("isolation") ?? def.Isolation) is "worktree")
         {
+            var wtHook = await session.FireHookAsync(Hooks.HookEvents.WorktreeCreate, type, w =>
+            {
+                w.WriteString("agent_type", type);
+                w.WriteString("repo_root", session.Cwd);
+            }, ct).ConfigureAwait(false);
+            if (wtHook.Block) return ToolResult.Error($"WorktreeCreate hook blocked the subagent's worktree: {wtHook.Reason}");
             try
             {
                 worktree = Worktrees.Create(session.Cwd, $"agent-{type.Replace(':', '-')}-{Guid.NewGuid().ToString("n")[..6]}");
@@ -158,7 +164,7 @@ public sealed class AgentTool : Tool
             BackgroundAgents.Run(task, Str(input, "prompt"), extra, cts.Token, onFinished: () =>
             {
                 session.Emit(new SubagentCompletedEvent(ctx.ToolUseId, type, child.TotalUsage, sw.ElapsedMilliseconds, 0));
-                return worktree is not null ? FinishWorktree(worktree) : "";
+                return worktree is not null ? FinishWorktree(session, worktree) : "";
             });
             return ToolResult.Ok($"Agent started in the background with ID: {task.Id}. Its report arrives as a <task-notification> when it finishes; continue with other work meanwhile and don't poll. Use SendMessage(to=\"{task.Id}\") for follow-ups and TaskStop to stop it.",
                 $"Running in background ({task.Id})", display: "");
@@ -178,7 +184,7 @@ public sealed class AgentTool : Tool
         }
         finally
         {
-            if (worktree is not null) worktreeNote = FinishWorktree(worktree);
+            if (worktree is not null) worktreeNote = FinishWorktree(session, worktree);
         }
         session.Emit(new SubagentCompletedEvent(ctx.ToolUseId, type, child.TotalUsage, sw.ElapsedMilliseconds, toolUses));
         if (result.IsError) return ToolResult.Error($"Subagent failed: {result.Error}{worktreeNote}");
@@ -187,12 +193,17 @@ public sealed class AgentTool : Tool
     }
 
     /// <summary>Removes the subagent's worktree when nothing changed; otherwise keeps it and tells the caller where it is.</summary>
-    private static string FinishWorktree(WorktreeInfo wt)
+    private static string FinishWorktree(AgentSession session, WorktreeInfo wt)
     {
         var (dirty, commits) = Worktrees.Changes(wt);
         if (!dirty && commits == 0)
         {
             Worktrees.Remove(wt.RepoRoot, wt.Name);
+            _ = session.FireHookAsync(Hooks.HookEvents.WorktreeRemove, null, w =>
+            {
+                w.WriteString("worktree_path", wt.Path);
+                w.WriteString("branch", wt.Branch);
+            });
             return "\n\n[The subagent's worktree made no changes and was removed.]";
         }
         var what = string.Join(", ", new[] { commits > 0 ? TextUtil.Plural(commits, "commit") : null, dirty ? "uncommitted changes" : null }.Where(x => x is not null));

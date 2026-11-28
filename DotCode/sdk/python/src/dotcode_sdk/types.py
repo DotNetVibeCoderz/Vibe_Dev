@@ -46,6 +46,7 @@ class BuiltinTool(str, enum.Enum):
     CRON_LIST = "CronList"
     CRON_DELETE = "CronDelete"
     SCHEDULE_WAKEUP = "ScheduleWakeup"
+    LIST_AGENTS = "ListAgents"
 
     def __str__(self) -> str:
         return self.value

@@ -79,6 +79,9 @@ Untuk migrasi, DotCode juga membaca `.claude/settings*.json` proyek dari Claude 
   "idleCompaction": true,                   // kompaksi chat 100k+ token yang menganggur 55 menit sebelum cache 1 jam habis
   "idleCompactMinTokens": 100000, "idleCompactAfterMinutes": 55,
   "taskTools": false,                       // TaskCreate/TaskUpdate/TaskList/TaskGet menggantikan TodoWrite
+  "unattendedRetry": true,                  // terus menunggu saat 429/529 setelah retry biasa habis (default: aktif di -p/serve, mati di TUI)
+  "unattendedRetryMaxMinutes": 60,          // total anggaran tunggu per pemanggilan model
+  "localMessaging": true,                   // sesi DotCode lokal lain bisa ListAgents/SendMessage ke sesi ini (default: hanya TUI)
   "toolSearchThreshold": 40,                // tunda skema tool MCP di balik ToolSearch di atas jumlah ini (0 selalu, -1 tidak pernah)
   "subagentEffort": "low",                  // effort default untuk subagent
   "budget": { "maxUsdPerSession": 5, "action": "warn" },

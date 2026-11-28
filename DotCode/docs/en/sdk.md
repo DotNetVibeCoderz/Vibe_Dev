@@ -47,7 +47,7 @@ A raw `settings` object remains as an escape hatch for rare settings; everything
 
 `send` starts a turn and returns immediately; the turn ends with a `turn.completed` event (failures arrive as an `error` event). `sendAndWait` returns the turn result (text, stop reason, usage, cost). TypeScript, Python, Rust and .NET also offer `stream(...)`, an iterator over one turn's events.
 
-Other session methods: `abort`, `setModel`, `setPermissionMode`, `setReasoningEffort`, `compact`, `clear`, `getMessages`, `listTools`. Client methods: `resumeSession` (and fork), `listSessions`, `listModels`, `ping`, `forceStop`.
+Other session methods: `abort`, `background` (move running shell commands to the background), `setModel`, `setPermissionMode`, `setReasoningEffort`, `compact`, `clear`, `getMessages`, `listTools`. Client methods: `resumeSession` (and fork), `listSessions`, `listModels`, `ping`, `forceStop`.
 
 ## .NET
 
@@ -204,7 +204,7 @@ The contract is [`schema/protocol.schema.json`](../../schema/protocol.schema.jso
 | Client → server | Server → client |
 |---|---|
 | `initialize`, `ping`, `shutdown` | `session.event` notification (every engine event) |
-| `session.create`, `session.resume`, `session.send`, `session.abort`, `session.close` | `permission.request` → `{decision, feedback?, rule?, updatedInput?}` |
+| `session.create`, `session.resume`, `session.send`, `session.abort`, `session.background`, `session.close` | `permission.request` → `{decision, feedback?, rule?, updatedInput?}` |
 | `session.setModel`, `session.setMode`, `session.setEffort`, `session.compact`, `session.clear` | `user.question` → `{answers}` |
 | `session.messages`, `session.info`, `session.list`, `models.list`, `tools.list` | `plan.review` → `{approval, feedback?}` · `tool.call` → `{content, isError?}` |
 

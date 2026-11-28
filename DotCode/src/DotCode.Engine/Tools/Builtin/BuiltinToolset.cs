@@ -14,6 +14,7 @@ public static class BuiltinToolset
         new TaskOutputTool(),
         new TaskStopTool(),
         new SendMessageTool(),
+        new ListAgentsTool(),
         new CronCreateTool(),
         new CronListTool(),
         new CronDeleteTool(),

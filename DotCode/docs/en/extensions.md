@@ -95,8 +95,15 @@ Shell commands that run on agent events, configured in settings (or in a plugin'
 | `SessionStart` / `SessionEnd` | `startup`/`resume`… / reason | Start/resume, exit | add context |
 | `Notification` | `permission_prompt` | A permission prompt is shown | notify (desktop toast, sound…) |
 | `PreCompact` / `PostCompact` | `manual` / `auto` | Before / after compaction (`compact_summary`) | add context after compaction |
+| `InstructionsLoaded` | `session_start` / `compact` | Each memory file (DOTCODE.md, CLAUDE.md, AGENTS.md…) put in the prompt (`file_path`, `memory_type`) | observe |
+| `CwdChanged` | — | The shell's working directory changed (`old_cwd`, `new_cwd`) | observe |
+| `FileChanged` | file name (`.env\|package.json`) | A project file changed on disk (`file_path`, `change_type`); `.git`, `node_modules`, `bin`, `obj`… are ignored | observe |
+| `ConfigChange` | `user_settings` / `project_settings` / `local_settings` | A settings file changed (`file_path`) | observe |
+| `WorktreeCreate` / `WorktreeRemove` | agent type / — | Before a subagent worktree is created / after an unchanged one is removed | block creation |
+| `TaskCreated` / `TaskCompleted` | — | Before a task is created / marked completed (`task_subject`, `task_id`) | refuse (reason goes to the model) |
+| `PreSkillShellCommand` | the command | Before a `` !`command` `` in a custom command or skill runs | skip it |
 
-Hooks are `"type": "command"` (payload on stdin) or `"type": "http"` (payload POSTed as JSON; a 2xx response body is read like stdout, anything else is a failure):
+Hooks are `"type": "command"` (payload on stdin), `"type": "http"` (payload POSTed as JSON; a 2xx response body is read like stdout, anything else is a failure) or `"type": "mcp_tool"` (calls a tool of a connected MCP server: `{"type":"mcp_tool","server":"policy","tool":"check","input":{…}}`; the arguments default to the hook payload, the tool's text is read like stdout and a tool error is a failure):
 
 ```json
 { "type": "http", "url": "https://policy.example.com/hook", "timeout": 10,

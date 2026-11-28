@@ -39,13 +39,15 @@
 | 1 | Background agents and bash with completion notifications, `/tasks`, `SendMessage`, `TaskOutput`/`TaskStop` | ✅ |
 | 2 | `Monitor` tool (stream events from a background process) | ✅ |
 | 3 | `/loop` (fixed interval and self-paced) and session-scoped scheduled prompts (`CronCreate`/`CronList`/`CronDelete`, `ScheduleWakeup`) | ✅ |
-| 4 | `/bg` (send the running turn to the background); `ListAgents` / messages between local sessions | ⏳ |
-| 5 | Unattended retry (bounded waits on 429/529), workflows, built-in `/code-review` | ⏳ |
-| 6 | More hook events (below) and the `mcp_tool` hook type | ⏳ |
+| 4 | Move a running shell command to the background (`Ctrl+B`, `session.background`); `ListAgents` / messages between local sessions | ✅ |
+| 5 | Unattended retry (bounded waits on 429/529), built-in `/code-review` | ✅ · workflows → v0.7 |
+| 6 | More hook events (below) and the `mcp_tool` hook type | ✅ |
 
 More hook events: `ConfigChange`, `CwdChanged`, `FileChanged`, `InstructionsLoaded`, `WorktreeCreate`/`WorktreeRemove`, `TaskCreated`/`TaskCompleted`, `PreSkillShellCommand`; `mcp_tool` hook type.
 
 ## v0.7 — MCP, plugins, observability
+
+- Workflows: saved multi-step automations (design first).
 
 - MCP: elicitation (2025-11-25 URL prompts), MCP tasks run in the background, skills exposed by MCP servers (`server:skill`), `dotcode mcp add-json <name> -` (stdin), `/mcp reconnect all`.
 - Plugins: `engines.dotcode` version range, `optionalDependencies`, `userConfig` + `dotcode plugin configure`, `dotcode plugin validate --strict`.

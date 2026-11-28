@@ -30,8 +30,26 @@ public static class HookEvents
     /// <summary>A subagent is starting; additionalContext is given to the subagent.</summary>
     public const string SubagentStart = "SubagentStart";
 
+    /// <summary>A memory/instructions file (DOTCODE.md, CLAUDE.md, AGENTS.md…) was loaded; matcher: load reason.</summary>
+    public const string InstructionsLoaded = "InstructionsLoaded";
+    /// <summary>The shell's working directory changed (a <c>cd</c> in Bash/PowerShell).</summary>
+    public const string CwdChanged = "CwdChanged";
+    /// <summary>A file in the project changed on disk; matcher: file name (e.g. <c>.env|package.json</c>).</summary>
+    public const string FileChanged = "FileChanged";
+    /// <summary>A settings file changed; matcher: user_settings | project_settings | local_settings.</summary>
+    public const string ConfigChange = "ConfigChange";
+    /// <summary>Before a subagent worktree is created (exit 2 blocks it) / after an unchanged one was removed.</summary>
+    public const string WorktreeCreate = "WorktreeCreate";
+    public const string WorktreeRemove = "WorktreeRemove";
+    /// <summary>Before a task is created / marked completed with the Task tools (exit 2 refuses, reason to the model).</summary>
+    public const string TaskCreated = "TaskCreated";
+    public const string TaskCompleted = "TaskCompleted";
+    /// <summary>Before a <c>!`command`</c> in a skill or custom command runs (exit 2 skips it); matcher: the command.</summary>
+    public const string PreSkillShellCommand = "PreSkillShellCommand";
+
     public static readonly string[] All = [PreToolUse, PostToolUse, PostToolUseFailure, PermissionRequest, PermissionDenied, UserPromptSubmit,
-        Stop, StopFailure, SubagentStart, SubagentStop, SessionStart, SessionEnd, Notification, PreCompact, PostCompact];
+        Stop, StopFailure, SubagentStart, SubagentStop, SessionStart, SessionEnd, Notification, PreCompact, PostCompact,
+        InstructionsLoaded, CwdChanged, FileChanged, ConfigChange, WorktreeCreate, WorktreeRemove, TaskCreated, TaskCompleted, PreSkillShellCommand];
 }
 
 /// <summary>Aggregated result of the hooks that ran for one event.</summary>
@@ -65,6 +83,10 @@ public sealed class HookRunner(Dictionary<string, List<HookMatcher>> hooks, stri
 
     public bool Has(string eventName) => !disabled && Hooks.TryGetValue(eventName, out var m) && m.Count > 0;
 
+    /// <summary>Calls an MCP tool for <c>mcp_tool</c> hooks: (server, tool, arguments) → (text, isError). Set by the
+    /// runtime; without it mcp_tool hooks fail.</summary>
+    public Func<string, string, JsonElement, CancellationToken, Task<(string Text, bool IsError)>>? McpToolCaller { get; set; }
+
     public static HookRunner Create(Settings settings, Dictionary<string, List<HookMatcher>> pluginHooks, string cwd)
     {
         var merged = new Dictionary<string, List<HookMatcher>>(StringComparer.Ordinal);
@@ -84,7 +106,10 @@ public sealed class HookRunner(Dictionary<string, List<HookMatcher>> hooks, stri
     {
         if (disabled || !Hooks.TryGetValue(eventName, out var matchers)) return HookOutcome.None;
         var commands = matchers.Where(m => MatcherApplies(m.Matcher, matchValue)).SelectMany(m => m.Hooks)
-            .Where(h => h.Type switch { "command" => h.Command.Length > 0, "http" => h.Url is { Length: > 0 }, _ => false }).ToList();
+            .Where(h => h.Type switch
+            {
+                "command" => h.Command.Length > 0, "http" => h.Url is { Length: > 0 }, "mcp_tool" => h.Server is { Length: > 0 } && h.Tool is { Length: > 0 }, _ => false,
+            }).ToList();
         if (commands.Count == 0) return HookOutcome.None;
 
         var payload = DotCodeJson.Build(w =>
@@ -133,8 +158,37 @@ public sealed class HookRunner(Dictionary<string, List<HookMatcher>> hooks, stri
 
     private readonly record struct HookRun(int Code, string Stdout, string Stderr, bool Failed);
 
-    private Task<HookRun> RunOne(HookCommand hook, string payload, CancellationToken ct) =>
-        hook.Type == "http" ? RunHttp(hook, payload, ct) : RunCommand(hook, payload, ct);
+    private Task<HookRun> RunOne(HookCommand hook, string payload, CancellationToken ct) => hook.Type switch
+    {
+        "http" => RunHttp(hook, payload, ct),
+        "mcp_tool" => RunMcpTool(hook, payload, ct),
+        _ => RunCommand(hook, payload, ct),
+    };
+
+    /// <summary><c>mcp_tool</c> hooks call a tool of a connected MCP server. Arguments are the hook's <c>input</c>
+    /// (default: the event payload); the tool's text result is read like a command's stdout, a tool error fails the hook.</summary>
+    private async Task<HookRun> RunMcpTool(HookCommand hook, string payload, CancellationToken ct)
+    {
+        if (McpToolCaller is not { } call) return new HookRun(1, "", "mcp_tool hooks need MCP servers (not available here)", true);
+        var seconds = hook.Timeout ?? 60;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
+        try
+        {
+            var args = hook.Input is { ValueKind: JsonValueKind.Object } input ? input : DotCodeJson.Parse(payload);
+            var (text, isError) = await call(hook.Server!, hook.Tool!, args, linked.Token).ConfigureAwait(false);
+            if (text.Length > MaxOutputChars) text = text[..MaxOutputChars];
+            return isError ? new HookRun(1, "", $"mcp__{hook.Server}__{hook.Tool}: {TextUtil.FirstLine(text, 300)}", true) : new HookRun(0, text, "", false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new HookRun(1, "", $"hook timed out after {seconds}s: mcp__{hook.Server}__{hook.Tool}", true);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or JsonException or KeyNotFoundException)
+        {
+            return new HookRun(1, "", $"mcp_tool hook failed: {ex.Message}", true);
+        }
+    }
 
     private static async Task<HookRun> RunHttp(HookCommand hook, string payload, CancellationToken ct)
     {

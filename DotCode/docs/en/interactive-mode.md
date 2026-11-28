@@ -37,6 +37,7 @@ The working indicator cycles its glyph (`·✢✳✶✻✽`), sweeps a shimmer a
 | `Tab` | Accept completion |
 | `Ctrl+O` | Open the full-screen transcript viewer (thinking, complete tool inputs and outputs) |
 | `Ctrl+R` | Search prompt history (type to filter, `Ctrl+R` again for older matches, `Enter` to use, `Esc` to cancel) |
+| `Ctrl+B` (while a shell command runs) | Move the command to the background; the turn goes on and you are notified when it ends |
 | `Ctrl+V` / `Alt+V` | Attach an image from the clipboard as `[Image #n]` (use `Alt+V` where the terminal keeps `Ctrl+V` for text paste; Linux needs `wl-clipboard` or `xclip`) |
 | `Ctrl+T` | Show the todo list |
 | `Ctrl+L` | Clear the screen |
@@ -89,6 +90,7 @@ Large pastes collapse into `[Pasted text #1 +42 lines]`, like Claude Code.
 | `/tasks` | Background shells, agents, monitors and scheduled prompts (`/tasks stop <id>`) |
 | `/loop [interval] <prompt>` | Repeat a prompt every interval (`5m`, `1h`), or self-paced without one; `/loop stop` ends it — see [Background work](tools.md#background-work-and-notifications) |
 | `/review`, `/security-review` | Review the current changes |
+| `/code-review [low\|medium\|high] [PR#\|branch\|path] [--fix] [--comment]` | Find bugs with parallel read-only subagents, verify each candidate against the code, report the survivors most severe first; `--fix` applies the confirmed ones, `--comment` posts them on the PR (via `gh`). Also works in `-p` and the SDKs |
 | `/status`, `/doctor` | Session status; installation diagnostics |
 | `/about` | Version and credits |
 | `/exit` | Quit |

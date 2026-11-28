@@ -16,7 +16,7 @@
 | `BashOutput`, `KillShell` | Read output of / stop background shells | ✔ | |
 | `Monitor` | Run a long-lived command whose new output lines arrive as notifications (watchers, log tails, deploys) | read-only commands only | ✔ (Bash rules apply) |
 | `TaskOutput`, `TaskStop` | Status/output of a background shell, agent or monitor; stop one | ✔ | |
-| `SendMessage` | Follow-up message to a background agent (a finished one continues with its context) | ✔ | |
+| `SendMessage`, `ListAgents` | Message a background agent (a finished one continues with its context) or another DotCode session on this machine; list who can be messaged | ✔ | |
 | `CronCreate`, `CronList`, `CronDelete`, `ScheduleWakeup` | Schedule prompts in this session (cron, self-paced `/loop`); interactive mode only | ✔ | |
 | `WebFetch` | Fetch a URL, convert HTML to markdown, answer a prompt with the fast model | ✔ | ✔ (per domain) |
 | `WebSearch` | Web search (Tavily with `TAVILY_API_KEY`, DuckDuckGo fallback) | ✔ | ✔ |
@@ -97,6 +97,10 @@ Work that outlives the tool call reports back on its own, so the model doesn't h
 | `Monitor` | `monitor_N` | each batch of new output lines (flushed every second, at most 60 lines per event and 30 events per minute), and when the command exits; `timeout_ms` stops it |
 
 Notifications reach the model as `<task-notification>` blocks: with the next model call if a turn is running, otherwise the session starts a turn for them. In the TUI that happens when the prompt is idle and empty. `dotcode -p` waits for background shells and agents (not monitors) before it prints the result, with a `Waiting for N background tasks…` line on stderr. `dotcode serve` runs the turn right away and streams it as usual. Stopped tasks (`TaskStop`, `/tasks stop <id>`, `KillShell`) don't notify. Every state change is also a `background.task` event for the SDKs.
+
+`Ctrl+B` while a shell command runs (or `session.background` / `background()` in the SDKs) moves it to the background: the turn continues and the command notifies when it ends.
+
+**Other sessions.** Interactive sessions register in `~/.dotcode/live/` (`"localMessaging"`; off for `-p` and `serve` unless set). `ListAgents` shows the other live sessions by name (`/rename`) and id; `SendMessage(to="<name or id>")` drops a message in that session's inbox, and it arrives there as a `<message from="…">` marked as coming from a peer, not the user.
 
 A background agent shares permissions with the main session but its stream is not shown. `SendMessage(to="agent_1")` queues a message for a running agent, or continues a finished one with its earlier context.
 

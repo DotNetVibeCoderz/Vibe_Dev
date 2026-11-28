@@ -93,18 +93,24 @@ public abstract class ShellToolBase : Tool
         var tail = new Queue<string>();
         try
         {
-            var result = await ProcessRunner.RunAsync(psi, TimeSpan.FromMilliseconds(timeout), ct, onLine: line =>
+            var run = await RunForegroundAsync(session, prepared, command, TimeSpan.FromMilliseconds(timeout), line =>
             {
                 lock (tail)
                 {
                     tail.Enqueue(line);
                     while (tail.Count > 5) tail.Dequeue();
-                    if (lastProgress.ElapsedMilliseconds < 400 || line.StartsWith(CwdMarker, StringComparison.Ordinal)) return;
+                    if (lastProgress.ElapsedMilliseconds < 400) return;
                     lastProgress.Restart();
                     ctx.Progress(string.Join('\n', tail));
                 }
-            }, onStarted: sandbox.OnStarted).ConfigureAwait(false);
-            if (result.Cancelled) ct.ThrowIfCancellationRequested();
+            }, ct).ConfigureAwait(false);
+            if (run.MovedTo is { } movedId)
+            {
+                script = ""; // the background shell owns (and deletes) the script now
+                return ToolResult.Ok($"The user moved this command to the background with ID: {movedId}. It keeps running; you will be notified when it finishes. Use BashOutput with bash_id=\"{movedId}\" for its output so far.",
+                    $"Moved to background ({movedId})");
+            }
+            var result = run.Result!;
 
             var output = ExtractCwd(result.Output, session);
             output = output.TrimEnd('\n', '\r');
@@ -127,8 +133,85 @@ public abstract class ShellToolBase : Tool
         }
         finally
         {
-            try { File.Delete(script); } catch (IOException) { }
+            if (script.Length > 0) try { File.Delete(script); } catch (IOException) { }
         }
+    }
+
+    private sealed record ForegroundRun(ProcessResult? Result, string? MovedTo);
+
+    /// <summary>Runs a command in the foreground on the shell manager, so that <see cref="AgentSession.RequestBackground"/>
+    /// (Ctrl+B) can hand the still-running process over to the background instead of waiting for it.</summary>
+    private static async Task<ForegroundRun> RunForegroundAsync(AgentSession session, Prepared prepared, string command, TimeSpan timeout, Action<string> onLine, CancellationToken ct)
+    {
+        var runtime = session.Runtime;
+        var shells = runtime.BackgroundShells;
+        var id = shells.ReserveId();
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Action<BackgroundShellManager.Shell>? afterMove = null;
+        var gate = new object();
+        shells.Start(prepared.Psi, command, prepared.Script, prepared.Sandbox, id, foreground: true, onLine: onLine, onExit: sh =>
+        {
+            Action<BackgroundShellManager.Shell>? moved;
+            lock (gate) { moved = afterMove; exited.TrySetResult(); }
+            moved?.Invoke(sh);
+        });
+        var shell = shells.Get(id)!;
+        var signal = session.Root.EnterForegroundShell();
+        try
+        {
+            var done = await Task.WhenAny(exited.Task, Task.Delay(timeout, ct), signal).ConfigureAwait(false);
+            if (done == signal && !exited.Task.IsCompleted)
+            {
+                lock (gate)
+                {
+                    if (!exited.Task.IsCompleted)
+                    {
+                        var task = runtime.Background.Add(new Background.BackgroundTask
+                        {
+                            Id = id, Kind = Background.BackgroundKind.Shell, Description = TextUtil.FirstLine(command, 120), Owner = session.Root,
+                            StopAction = () => shells.Kill(id),
+                        });
+                        shell.Foreground = false;
+                        afterMove = sh => CompleteShellTask(runtime, task, sh);
+                        return new ForegroundRun(null, id);
+                    }
+                }
+            }
+            if (!exited.Task.IsCompleted)
+            {
+                shells.Kill(id);
+                shells.Forget(id);
+                ct.ThrowIfCancellationRequested();
+                return new ForegroundRun(new ProcessResult(-1, shell.CapturedOutput(), TimedOut: true, Cancelled: false), null);
+            }
+            shells.Forget(id);
+            return new ForegroundRun(new ProcessResult(shell.ExitCode, shell.CapturedOutput(), false, false), null);
+        }
+        catch (OperationCanceledException)
+        {
+            shells.Kill(id);
+            shells.Forget(id);
+            throw;
+        }
+        finally
+        {
+            session.Root.ExitForegroundShell();
+        }
+    }
+
+    private static void CompleteShellTask(AgentRuntime runtime, Background.BackgroundTask task, BackgroundShellManager.Shell shell)
+    {
+        string tail;
+        lock (shell.Output)
+        {
+            var lines = shell.Output.ToString().TrimEnd().Split('\n');
+            tail = TextUtil.Truncate(string.Join('\n', lines.TakeLast(20)), 3000);
+        }
+        var exit = shell.ExitCode;
+        var status = exit == 0 ? "completed" : "failed";
+        runtime.Background.Complete(task, status, tail, Background.BackgroundRegistry.Notification(task, status,
+            $"Background command \"{task.Description}\" {(exit == 0 ? "completed" : "failed")} (exit code {exit})",
+            tail.Length > 0 ? "Last output lines:\n" + tail : null));
     }
 
     /// <summary>Starts a background shell registered as a background task: its owner gets a notification with the
@@ -142,20 +225,7 @@ public abstract class ShellToolBase : Tool
             Id = id, Kind = Background.BackgroundKind.Shell, Description = TextUtil.FirstLine(command, 120), Owner = session.Root,
             StopAction = () => runtime.BackgroundShells.Kill(id),
         });
-        runtime.BackgroundShells.Start(prepared.Psi, command, prepared.Script, prepared.Sandbox, id, onExit: shell =>
-        {
-            string tail;
-            lock (shell.Output)
-            {
-                var lines = shell.Output.ToString().TrimEnd().Split('\n');
-                tail = TextUtil.Truncate(string.Join('\n', lines.TakeLast(20)), 3000);
-            }
-            var exit = shell.ExitCode;
-            var status = exit == 0 ? "completed" : "failed";
-            runtime.Background.Complete(task, status, tail, Background.BackgroundRegistry.Notification(task, status,
-                $"Background command \"{task.Description}\" {(exit == 0 ? "completed" : "failed")} (exit code {exit})",
-                tail.Length > 0 ? "Last output lines:\n" + tail : null));
-        });
+        runtime.BackgroundShells.Start(prepared.Psi, command, prepared.Script, prepared.Sandbox, id, onExit: shell => CompleteShellTask(runtime, task, shell));
         return id;
     }
 
@@ -170,7 +240,17 @@ public abstract class ShellToolBase : Tool
             try
             {
                 var resolved = DotCodePaths.Resolve(path, session.Cwd);
-                if (Directory.Exists(resolved)) ShellState.SetCwd(session, resolved);
+                if (Directory.Exists(resolved))
+                {
+                    var old = ShellState.GetCwd(session);
+                    ShellState.SetCwd(session, resolved);
+                    if (!string.Equals(Path.GetFullPath(old).TrimEnd('\\', '/'), Path.GetFullPath(resolved).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
+                        _ = session.FireHookAsync(Hooks.HookEvents.CwdChanged, null, w =>
+                        {
+                            w.WriteString("old_cwd", old);
+                            w.WriteString("new_cwd", resolved);
+                        });
+                }
             }
             catch (Exception) { }
         }
@@ -290,6 +370,15 @@ public sealed class BackgroundShellManager
         public string? ScriptPath { get; init; }
         public string Status => Process.HasExited ? (Killed ? "killed" : $"completed (exit code {SafeExit()})") : "running";
         public bool Killed { get; set; }
+        /// <summary>A foreground Bash call is running it (not listed as a background shell).</summary>
+        public bool Foreground { get; set; }
+        /// <summary>The working-directory marker line the shell script prints last (kept out of <see cref="Output"/>).</summary>
+        public string? CwdLine { get; set; }
+        /// <summary>Output plus the cwd marker, as a foreground run returns it.</summary>
+        public string CapturedOutput()
+        {
+            lock (Output) return CwdLine is null ? Output.ToString() : Output + CwdLine + "\n";
+        }
         public int ExitCode => SafeExit();
         private int SafeExit() { try { return Process.ExitCode; } catch { return -1; } }
     }
@@ -297,7 +386,10 @@ public sealed class BackgroundShellManager
     private readonly ConcurrentDictionary<string, Shell> _shells = new();
     private int _counter;
 
-    public IReadOnlyCollection<Shell> Shells => [.. _shells.Values.OrderBy(s => s.Started)];
+    public IReadOnlyCollection<Shell> Shells => [.. _shells.Values.Where(s => !s.Foreground).OrderBy(s => s.Started)];
+
+    /// <summary>Drops a finished foreground shell from the table.</summary>
+    public void Forget(string id) => _shells.TryRemove(id, out _);
 
     /// <summary>Reserves the next shell id so callers can register it before the process starts.</summary>
     public string ReserveId() => $"bash_{Interlocked.Increment(ref _counter)}";
@@ -305,7 +397,7 @@ public sealed class BackgroundShellManager
     /// <summary>Starts a background shell. <paramref name="onLine"/> sees every output line (Monitor);
     /// <paramref name="onExit"/> runs once all output has been read, unless the shell was killed.</summary>
     public string Start(ProcessStartInfo psi, string command, string? scriptPath, SandboxPlan? sandbox = null, string? id = null,
-        Action<Shell>? onExit = null, Action<string>? onLine = null)
+        Action<Shell>? onExit = null, Action<string>? onLine = null, bool foreground = false)
     {
         psi.RedirectStandardOutput = true;
         psi.RedirectStandardError = true;
@@ -316,10 +408,11 @@ public sealed class BackgroundShellManager
         psi.StandardErrorEncoding = Encoding.UTF8;
         var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
         id ??= ReserveId();
-        var shell = new Shell { Id = id, Command = command, Process = process, ScriptPath = scriptPath };
+        var shell = new Shell { Id = id, Command = command, Process = process, ScriptPath = scriptPath, Foreground = foreground };
         void OnData(string? line)
         {
-            if (line is null || line.StartsWith("__DOTCODE_CWD__", StringComparison.Ordinal)) return;
+            if (line is null) return;
+            if (line.StartsWith("__DOTCODE_CWD__", StringComparison.Ordinal)) { shell.CwdLine = line; return; }
             lock (shell.Output)
             {
                 if (shell.Output.Length > 5_000_000) shell.Output.Remove(0, 1_000_000);

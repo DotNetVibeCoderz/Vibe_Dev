@@ -56,6 +56,7 @@ public sealed class AgentRuntime : IAsyncDisposable
         Extensions = ExtensionRegistry.Load(ProjectRoot, Settings);
         Memory = MemoryLoader.Load(Cwd, ProjectRoot);
         Hooks = HookRunner.Create(Settings, Extensions.PluginHooks, Cwd);
+        Hooks.McpToolCaller = CallMcpToolForHookAsync;
         Audit = Observability.AuditLog.Create(Settings);
         var previousLsp = Lsp;
         Lsp = new Lsp.LspManager(Settings, ProjectRoot);
@@ -110,6 +111,7 @@ public sealed class AgentRuntime : IAsyncDisposable
         Extensions = ExtensionRegistry.Load(ProjectRoot, Settings);
         Memory = MemoryLoader.Load(Cwd, ProjectRoot);
         Hooks = HookRunner.Create(Settings, Extensions.PluginHooks, Cwd);
+        Hooks.McpToolCaller = CallMcpToolForHookAsync;
         Audit = Observability.AuditLog.Create(Settings);
         var previousLsp = Lsp;
         Lsp = new Lsp.LspManager(Settings, ProjectRoot);
@@ -188,6 +190,15 @@ public sealed class AgentRuntime : IAsyncDisposable
         }
         var log = ProcessRunner.TryRun("git", "log --oneline -n 5", cwd);
         return new GitInfo(true, branch, main, string.IsNullOrWhiteSpace(status) ? "(clean)" : status, log);
+    }
+
+    private async Task<(string Text, bool IsError)> CallMcpToolForHookAsync(string server, string tool, JsonElement args, CancellationToken ct)
+    {
+        if (McpReady is { } ready) await ready.WaitAsync(TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
+        var state = Mcp.Servers.FirstOrDefault(s => string.Equals(s.Name, server, StringComparison.OrdinalIgnoreCase));
+        if (state?.Client is not { } client) return ($"MCP server '{server}' is not connected", true);
+        var (content, isError) = await client.CallToolAsync(tool, args, ct).ConfigureAwait(false);
+        return (string.Concat(content.OfType<TextPart>().Select(t => t.Text)), isError);
     }
 
     public async ValueTask DisposeAsync()

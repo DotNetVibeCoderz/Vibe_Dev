@@ -29,7 +29,7 @@ public static partial class CommandExpander
     }
 
     public static bool IsPromptCommand(AgentRuntime runtime, string name) =>
-        runtime.Extensions.Commands.ContainsKey(name) || runtime.Extensions.Skills.ContainsKey(name) || name.StartsWith("mcp__", StringComparison.Ordinal);
+        runtime.Extensions.Commands.ContainsKey(name) || runtime.Extensions.Skills.ContainsKey(name) || BuiltinPrompts.Has(name) || name.StartsWith("mcp__", StringComparison.Ordinal);
 
     public static async Task<ExpandedPrompt> ExpandAsync(AgentSession session, string input, CancellationToken ct)
     {
@@ -47,6 +47,8 @@ public static partial class CommandExpander
         }
         if (ext.Skills.TryGetValue(name, out var skill))
             return new ExpandedPrompt($"<command-name>/{name}</command-name>\n\n{SkillTool.Render(skill, args)}", true, name, skill.Model);
+        if (BuiltinPrompts.Render(name, args) is { } builtin)
+            return new ExpandedPrompt($"<command-name>/{name}</command-name>\n<command-args>{args}</command-args>\n\n{builtin}", true, name);
 
         if (name.StartsWith("mcp__", StringComparison.Ordinal))
         {
@@ -80,7 +82,10 @@ public static partial class CommandExpander
             var allowed = allowedTools?.Any(r => PermissionRule.Parse(r) is { Tool: "Bash" } rule &&
                 (rule.Specifier is null || Wildcard.IsMatch(command, rule.Specifier.Replace(":*", " *")) || command.StartsWith(rule.Specifier.Replace(":*", "").Replace("*", "").Trim(), StringComparison.Ordinal))) == true;
             string output;
+            Hooks.HookOutcome? hook = null;
             if (!allowed && session.Mode != PermissionMode.BypassPermissions) output = $"[not run: add \"Bash({command})\" to allowed-tools]";
+            else if ((hook = await session.FireHookAsync(Hooks.HookEvents.PreSkillShellCommand, command, w => w.WriteString("command", command), ct).ConfigureAwait(false)).Block)
+                output = $"[not run: blocked by PreSkillShellCommand hook: {hook.Reason}]";
             else
             {
                 var psi = new System.Diagnostics.ProcessStartInfo(ProcessRunner.BashPath ?? "bash") { WorkingDirectory = session.Cwd };

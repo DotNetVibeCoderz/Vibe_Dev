@@ -42,6 +42,15 @@ public sealed class Settings
     public bool? TaskTools { get; set; }
     /// <summary>Compact a large conversation that sat idle before the provider's prompt cache expires (default on).</summary>
     public bool? IdleCompaction { get; set; }
+    /// <summary>Keep waiting through rate limits (429) and overload (529) after the normal retries and fallbacks are
+    /// exhausted, honouring Retry-After, for up to <see cref="UnattendedRetryMaxMinutes"/>. Default: on in
+    /// non-interactive runs (<c>-p</c>, <c>dotcode serve</c>), off in the TUI.</summary>
+    public bool? UnattendedRetry { get; set; }
+    /// <summary>Let other DotCode sessions of this user on this machine find this one (ListAgents) and message it
+    /// (SendMessage). Default: on for interactive sessions, off for <c>-p</c> and <c>dotcode serve</c>.</summary>
+    public bool? LocalMessaging { get; set; }
+    /// <summary>Total minutes unattended retry may wait in one model call (default 60).</summary>
+    public int? UnattendedRetryMaxMinutes { get; set; }
     /// <summary>Minimum context tokens for idle compaction (default 100,000).</summary>
     public int? IdleCompactMinTokens { get; set; }
     /// <summary>Minutes a conversation must be idle before idle compaction (default 55, just before a 1h cache expires).</summary>
@@ -177,7 +186,8 @@ public sealed class HookMatcher
 
 public sealed class HookCommand
 {
-    /// <summary><c>command</c> (shell command, payload on stdin) or <c>http</c> (payload POSTed to <see cref="Url"/>).</summary>
+    /// <summary><c>command</c> (shell command, payload on stdin), <c>http</c> (payload POSTed to <see cref="Url"/>) or
+    /// <c>mcp_tool</c> (a tool of a connected MCP server).</summary>
     public string Type { get; set; } = "command";
     public string Command { get; set; } = "";
     /// <summary>Seconds (default 60).</summary>
@@ -190,6 +200,11 @@ public sealed class HookCommand
     /// <summary><c>"block"</c>: a hook that can't start, times out or fails (exit code other than 0/2, non-2xx HTTP)
     /// blocks the action instead of letting it through. Default <c>"continue"</c>.</summary>
     public string? OnFailure { get; set; }
+    /// <summary>mcp_tool hooks: MCP server name and tool to call; <see cref="Input"/> is passed as the tool's
+    /// arguments (default: the hook payload).</summary>
+    public string? Server { get; set; }
+    public string? Tool { get; set; }
+    public System.Text.Json.JsonElement? Input { get; set; }
 }
 
 public sealed class McpServerConfig

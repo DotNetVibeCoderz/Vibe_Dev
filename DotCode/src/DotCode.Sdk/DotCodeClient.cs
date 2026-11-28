@@ -376,6 +376,11 @@ internal sealed class RemoteSession : DotCodeSession
         _rpc.RequestAsync(method, w => { w.WriteStartObject(); w.WriteString("sessionId", SessionId); extra?.Invoke(w); w.WriteEndObject(); }, ct);
 
     public override Task AbortAsync() => Call("session.abort");
+    public override async Task<bool> MoveToBackgroundAsync(CancellationToken ct = default)
+    {
+        var r = await _rpc.RequestAsync("session.background", w => { w.WriteStartObject(); w.WriteString("sessionId", SessionId); w.WriteEndObject(); }, ct).ConfigureAwait(false);
+        return r.GetBool("moved") == true;
+    }
     public override async Task SetModelAsync(string model, CancellationToken ct = default) { await Call("session.setModel", w => w.WriteString("model", model), ct).ConfigureAwait(false); _model = model; }
     public override Task SetPermissionModeAsync(PermissionMode mode, CancellationToken ct = default) => Call("session.setMode", w => w.WriteString("mode", mode.ToSetting()), ct);
     public override Task SetReasoningEffortAsync(ReasoningEffort effort, CancellationToken ct = default) => Call("session.setEffort", w => w.WriteString("effort", effort.ToString().ToLowerInvariant()), ct);

@@ -52,6 +52,7 @@ internal sealed partial class App
         ("sandbox", "Show the shell sandbox status; /sandbox on | off to toggle it for this project", false),
         ("rewind", "Restore the code and/or conversation to a previous point", false),
         ("security-review", "Complete a security review of the pending changes", false),
+        ("code-review", "Find and verify bugs in a diff: /code-review [low|medium|high] [PR#|branch|path] [--fix] [--comment]", true),
         ("skills", "List available skills", false),
         ("status", "Show DotCode status: version, model, account, connectivity, tools", false),
         ("theme", "Change the theme (colors, glyphs, spinner)", false),
@@ -280,21 +281,6 @@ internal sealed partial class App
                 if (!Directory.Exists(dir)) { Out([t.C($"Directory not found: {dir}", t.Error)]); return true; }
                 _session.Permissions.AddWorkingDirectory(dir);
                 Out([$"Added {t.B(dir)} as a working directory for this session"]);
-                return true;
-
-            case "init":
-                Echo();
-                StartTurn(ct => _session.RunTurnAsync(InitPrompt, null, ct));
-                return true;
-
-            case "review":
-                Echo();
-                StartTurn(ct => _session.RunTurnAsync($"Review the current code changes in this repository. Run `git status` and `git diff` (and `git diff --staged`){(args.Length > 0 ? $" focusing on: {args}" : "")}. Report correctness bugs, risky changes, missing tests and simplifications, most severe first, with file:line references. Be concise; do not modify files.", null, ct));
-                return true;
-
-            case "security-review":
-                Echo();
-                StartTurn(ct => _session.RunTurnAsync("Perform a security review of the pending changes on the current branch (use git diff against the main branch and read the affected code). Look for injection, auth/authz flaws, secrets in code, unsafe deserialization, path traversal, SSRF, insecure crypto and dependency risks. For each finding give severity, file:line, exploit scenario and fix. Do not modify files.", null, ct));
                 return true;
 
             case "memory":
@@ -607,29 +593,6 @@ internal sealed partial class App
         }
         return false;
     }
-
-    private const string InitPrompt = """
-        Please analyze this codebase and create a DOTCODE.md file, which will be given to future instances of DotCode to operate in this repository.
-
-        What to add:
-        1. Commands that will be commonly used, such as how to build, lint, and run tests, including how to run a single test.
-        2. High-level code architecture and structure so that future instances can be productive more quickly. Focus on the "big picture" architecture that requires reading multiple files to understand.
-
-        Usage notes:
-        - If there's already a DOTCODE.md (or CLAUDE.md / AGENTS.md), suggest improvements to it instead.
-        - Do not repeat yourself and do not include obvious instructions or generic development practices.
-        - Avoid listing every component or file structure that can be easily discovered.
-        - If there are Cursor rules (.cursor/rules/ or .cursorrules) or Copilot rules (.github/copilot-instructions.md), include the important parts.
-        - If there is a README.md, include the important parts.
-        - Do not make up information that is not in the files you read.
-        - Prefix the file with:
-
-        ```
-        # DOTCODE.md
-
-        This file provides guidance to DotCode when working with code in this repository.
-        ```
-        """;
 
     private List<string> ContextGrid(int width)
     {

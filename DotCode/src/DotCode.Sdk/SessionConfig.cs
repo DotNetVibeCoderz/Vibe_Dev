@@ -11,7 +11,7 @@ public enum BuiltinTool
     Read, Write, Edit, NotebookEdit, Glob, Grep, Bash, PowerShell, BashOutput, KillShell, WebFetch, WebSearch,
     TodoWrite, Agent, Skill, AskUserQuestion, ExitPlanMode, LSP,
     TaskCreate, TaskUpdate, TaskList, TaskGet, ToolSearch,
-    Monitor, TaskOutput, TaskStop, SendMessage, CronCreate, CronList, CronDelete, ScheduleWakeup,
+    Monitor, TaskOutput, TaskStop, SendMessage, CronCreate, CronList, CronDelete, ScheduleWakeup, ListAgents,
 }
 
 public static class BuiltinToolExtensions

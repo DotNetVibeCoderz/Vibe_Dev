@@ -16,7 +16,7 @@
 | `BashOutput`, `KillShell` | Baca output / hentikan shell latar belakang | ✔ | |
 | `Monitor` | Menjalankan perintah berumur panjang yang baris output barunya datang sebagai notifikasi (watcher, tail log, deploy) | hanya perintah baca | ✔ (aturan Bash berlaku) |
 | `TaskOutput`, `TaskStop` | Status/output shell, agent atau monitor latar belakang; menghentikannya | ✔ | |
-| `SendMessage` | Pesan lanjutan ke agent latar belakang (yang sudah selesai melanjutkan dengan konteksnya) | ✔ | |
+| `SendMessage`, `ListAgents` | Kirim pesan ke agent latar belakang (yang sudah selesai melanjutkan dengan konteksnya) atau ke sesi DotCode lain di mesin ini; daftar siapa yang bisa dikirimi | ✔ | |
 | `CronCreate`, `CronList`, `CronDelete`, `ScheduleWakeup` | Menjadwalkan prompt di sesi ini (cron, `/loop` yang mengatur jedanya sendiri); hanya mode interaktif | ✔ | |
 | `WebFetch` | Ambil URL, ubah HTML ke markdown, jawab prompt dengan model cepat | ✔ | ✔ (per domain) |
 | `WebSearch` | Pencarian web (Tavily bila ada `TAVILY_API_KEY`, fallback DuckDuckGo) | ✔ | ✔ |
@@ -95,6 +95,10 @@ Pekerjaan yang terus berjalan setelah pemanggilan tool selesai akan melapor send
 | `Monitor` | `monitor_N` | setiap kumpulan baris output baru (dikirim tiap detik, paling banyak 60 baris per event dan 30 event per menit), dan saat perintah selesai; `timeout_ms` menghentikannya |
 
 Notifikasi sampai ke model sebagai blok `<task-notification>`: bersama pemanggilan model berikutnya bila sebuah turn sedang berjalan, atau sesi memulai turn baru untuknya. Di TUI hal itu terjadi saat prompt diam dan kosong. `dotcode -p` menunggu shell dan agent latar belakang (bukan monitor) sebelum mencetak hasil, dengan baris `Waiting for N background tasks…` di stderr. `dotcode serve` langsung menjalankan turn itu dan mengalirkannya seperti biasa. Task yang dihentikan (`TaskStop`, `/tasks stop <id>`, `KillShell`) tidak memberi notifikasi. Setiap perubahan status juga menjadi event `background.task` untuk SDK.
+
+`Ctrl+B` saat perintah shell berjalan (atau `session.background` / `background()` di SDK) memindahkannya ke latar belakang: turn berlanjut dan perintah itu memberi notifikasi saat selesai.
+
+**Sesi lain.** Sesi interaktif mendaftar di `~/.dotcode/live/` (`"localMessaging"`; mati untuk `-p` dan `serve` kecuali diatur). `ListAgents` menampilkan sesi hidup lain berdasarkan nama (`/rename`) dan id; `SendMessage(to="<nama atau id>")` menaruh pesan di inbox sesi itu, dan pesan tiba di sana sebagai `<message from="…">` yang ditandai berasal dari rekan, bukan pengguna.
 
 Agent latar belakang berbagi izin dengan sesi utama, tetapi alirannya tidak ditampilkan. `SendMessage(to="agent_1")` mengantrekan pesan untuk agent yang sedang berjalan, atau melanjutkan agent yang sudah selesai dengan konteks sebelumnya.
 

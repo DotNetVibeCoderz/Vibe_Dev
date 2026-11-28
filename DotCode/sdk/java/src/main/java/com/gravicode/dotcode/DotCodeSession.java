@@ -146,6 +146,12 @@ public final class DotCodeSession implements AutoCloseable {
     /** Cancels the running turn. */
     public CompletableFuture<Void> abort() { return call("session.abort").thenAccept(r -> { }); }
 
+    /** Moves the shell commands the running turn waits on to the background (Ctrl+B in the terminal); false when none ran. */
+    @SuppressWarnings("unchecked")
+    public CompletableFuture<Boolean> background() {
+        return call("session.background").thenApply(r -> r instanceof java.util.Map<?, ?> m && Wire.bool((java.util.Map<String, Object>) m, "moved"));
+    }
+
     public CompletableFuture<Void> setModel(String value) {
         return call("session.setModel", "model", value).thenAccept(r -> model = value);
     }

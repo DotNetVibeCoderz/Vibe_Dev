@@ -89,6 +89,9 @@ public abstract class DotCodeSession : IAsyncDisposable
 
     /// <summary>Cancels the running turn.</summary>
     public abstract Task AbortAsync();
+    /// <summary>Moves the shell commands the running turn is waiting on to the background (like Ctrl+B in the
+    /// terminal); they report back with a notification. False when none was running.</summary>
+    public abstract Task<bool> MoveToBackgroundAsync(CancellationToken ct = default);
     public abstract Task SetModelAsync(string model, CancellationToken ct = default);
     public abstract Task SetPermissionModeAsync(PermissionMode mode, CancellationToken ct = default);
     public abstract Task SetReasoningEffortAsync(ReasoningEffort effort, CancellationToken ct = default);

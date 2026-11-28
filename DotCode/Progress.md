@@ -42,7 +42,7 @@
 | Text tool protocol fallback | ✅ | Contract-tested |
 | Retry/backoff, fallback chains, cost tracking | ✅ | |
 | Agent loop, parallel tools, interrupts | ✅ | |
-| Built-in tools (31) | ✅ | Read, Write, Edit, NotebookEdit, Glob, Grep, LSP, Bash, PowerShell, BashOutput, KillShell, Monitor, TaskOutput, TaskStop, SendMessage, CronCreate/CronList/CronDelete, ScheduleWakeup, WebFetch, WebSearch, TodoWrite or TaskCreate/TaskUpdate/TaskList/TaskGet, ToolSearch, Agent, Skill, AskUserQuestion, ExitPlanMode (+ MCP resource tools) |
+| Built-in tools (32) | ✅ | Read, Write, Edit, NotebookEdit, Glob, Grep, LSP, Bash, PowerShell, BashOutput, KillShell, Monitor, TaskOutput, TaskStop, SendMessage, ListAgents, CronCreate/CronList/CronDelete, ScheduleWakeup, WebFetch, WebSearch, TodoWrite or TaskCreate/TaskUpdate/TaskList/TaskGet, ToolSearch, Agent, Skill, AskUserQuestion, ExitPlanMode (+ MCP resource tools) |
 | Permission engine & modes | ✅ | Claude Code rule syntax, compound command analysis |
 | Auto mode (classifier) | ✅ | `--permission-mode auto`, fail-safe (unclear → ask), prompt-injection hint, cached verdicts, cost tracked; verified live: curl\|bash → deny, force push → ask, python one-liner → allow |
 | Audit log (hash chain, redaction, `dotcode audit verify`) | ✅ | Opt-in `audit` setting; records tool calls with permission decision source, turn ends, optional prompts |
@@ -61,7 +61,7 @@
 | JSON-RPC server (stdio, Content-Length, WebSocket + token) | ✅ | |
 | SDKs: .NET, TypeScript, Python, Go, Java, Rust | ✅ | 0.2 API redesign after the GitHub Copilot SDK conventions: `createSession` / `send` (dispatch) / `sendAndWait` / typed `on(...)` events / `defineTool` / `approveAll`. Typed tool parameters instead of hand-written JSON schemas (TS schema builder or Zod 4, Python dataclass/TypedDict/pydantic, Go struct tags, Java records + `@ToolParam`, Rust `serde` + `schemars`, C# records + source-generated `JsonTypeInfo` — NativeAOT-safe), arguments validated before handlers run; typed events, permission decisions, built-in tool names, providers (BYOK) and MCP servers. Compile-time typo checks in tests (tsc `@ts-expect-error`, mypy). Published as 0.2.0 on npm, PyPI, crates.io, the Go proxy and JitPack; .NET in 0.4.0 |
 | OpenRPC schema | ✅ | Code generation from schema ⏳ |
-| Tests | ✅ | 143 xUnit + 3 TS (+ type test) + 3 Python (+ mypy typo test) + 4 Go + 4 Java + 4 Rust (+ 4 doc-tests) SDK tests, all passing |
+| Tests | ✅ | 161 xUnit + 3 TS (+ type test) + 3 Python (+ mypy typo test) + 4 Go + 4 Java + 4 Rust (+ 4 doc-tests) SDK tests, all passing |
 | NativeAOT binaries & release pipeline | ✅ | win-x64, win-arm64, linux-x64, linux-arm64 (glibc 2.35+), osx-x64, osx-arm64 built on native runners (osx-x64 cross + Rosetta smoke test) and smoke-tested with a mock-model prompt; `.zip`/`.tar.gz`, SHA256SUMS, SPDX SBOM, provenance attestations; `build_binaries` dry run verified |
 | Installers & updates | ✅ | `install.sh` (Linux/macOS/Git Bash), `install.ps1` (Windows): checksum-verified, per-user; tested against the real v0.1.0 release and a tampered fake release; `dotcode update` (verified self-update); Scoop manifest |
 | Git worktrees | ✅ | `--worktree [name]` (auto-removed when unchanged), `dotcode worktree list\|remove\|prune`, subagent `isolation: worktree`, SDK/protocol `worktree` option in all 6 SDKs |
@@ -76,7 +76,7 @@ Gap analysis against the public Claude Code changelog (up to 2.1.332); plan in [
 
 | Item | Status | Notes |
 |---|---|---|
-| Hook events | ✅ | 15 events: `PreToolUse`, `PermissionRequest`, `PermissionDenied`, `PostToolUse` (success only), `PostToolUseFailure`, `UserPromptSubmit`, `Stop`, `StopFailure`, `SubagentStart`, `SubagentStop`, `SessionStart`, `SessionEnd`, `Notification`, `PreCompact`, `PostCompact`; matchers for session source, compaction trigger, agent type, error code |
+| Hook events | ✅ | 15 events in v0.5 (24 with v0.6): `PreToolUse`, `PermissionRequest`, `PermissionDenied`, `PostToolUse` (success only), `PostToolUseFailure`, `UserPromptSubmit`, `Stop`, `StopFailure`, `SubagentStart`, `SubagentStop`, `SessionStart`, `SessionEnd`, `Notification`, `PreCompact`, `PostCompact`; matchers for session source, compaction trigger, agent type, error code |
 | `http` hooks | ✅ | JSON POST, 2xx body parsed like stdout; header `$VAR` expansion only for `allowedEnvVars` |
 | `onFailure: "block"` | ✅ | Command and http hooks; start failure, timeout, exit ≠ 0/2, non-2xx |
 | Hook output cap | ✅ | 50,000 chars per stream, rest drained (runaway hooks can't flood memory or context) |
@@ -110,11 +110,14 @@ Plan in [PLAN.md](PLAN.md#v06--background-work--automation-closes-m5).
 | `TaskOutput`, `TaskStop`, `/tasks` | ✅ | One id space for shells, agents, monitors; `/tasks stop <id>` also deletes scheduled prompts |
 | `/loop`, `CronCreate`/`CronList`/`CronDelete`, `ScheduleWakeup` | ✅ | Fixed interval (≥ 1 min) or self-paced; 5-field cron in local time (Vixie day-of-month/day-of-week rule); fires only when idle, never queued twice, ≤ 50 jobs; TUI only |
 | Headless and `serve` | ✅ | `-p` waits for background shells/agents (not monitors) and continues; `serve` runs notification turns for idle sessions |
-| `/bg`, `ListAgents` between sessions | ⏳ | Next |
-| Unattended retry, workflows, `/code-review` | ⏳ | |
-| More hook events, `mcp_tool` hooks | ⏳ | |
+| Move a running command to the background | ✅ | `Ctrl+B` in the TUI, `session.background` / `background()` in all six SDKs; foreground shells now run on the shell manager so they can be handed over |
+| `ListAgents`, `SendMessage` between local sessions | ✅ | Live-session directory `~/.dotcode/live/` (`localMessaging`, default TUI only), file inbox polled every second, dead processes pruned; messages marked as coming from a peer, not the user |
+| Unattended retry | ✅ | 429/529 after normal retries and fallbacks: keep waiting (Retry-After, 5 s–5 min per wait) up to `unattendedRetryMaxMinutes` (60); default on in `-p`/`serve`, off in the TUI |
+| `/code-review` | ✅ | Engine built-in prompt (TUI, `-p`, SDKs): levels low/medium/high (0/2/4 parallel read-only subagents), PR#/branch/path targets, verification pass, `--fix`, `--comment`; `/init`, `/review`, `/security-review` moved to the engine too, so they now expand in `-p` as well |
+| More hook events, `mcp_tool` hooks | ✅ | 24 events: + `InstructionsLoaded`, `CwdChanged`, `FileChanged`, `ConfigChange` (file watchers, debounced), `WorktreeCreate`/`WorktreeRemove`, `TaskCreated`/`TaskCompleted` (can refuse), `PreSkillShellCommand` (can skip); `mcp_tool` hook type calls a connected MCP server's tool |
+| Workflows | ⏳ | Needs a design first (multi-step saved automations); moved to v0.7 |
 
-Verified so far: 143 xUnit tests (16 new in `BackgroundTests`: shell/agent/monitor notifications, TaskStop, cron parser, scheduler, ScheduleWakeup gating), all six SDKs' tests, NativeAOT win-x64 publish with zero warnings and a `-p` smoke run that waits for a background shell.
+Verified: 161 xUnit tests (+18 in `BackgroundTests`, 7 in `HookEventTests`, 6 in `BuiltinPromptTests`, 3 in `UnattendedRetryTests`), all six SDKs' tests, NativeAOT win-x64 publish with zero warnings and a `-p` smoke run that waits for a background shell.
 
 ## Real-LLM test log (2026-09-28)
 

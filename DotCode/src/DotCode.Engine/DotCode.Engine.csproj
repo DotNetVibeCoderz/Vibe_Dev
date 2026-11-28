@@ -6,6 +6,9 @@
     <Description>DotCode Engine - part of DotCode, a .NET 10 multi-LLM coding agent and harness SDK by Gravicode Studios.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="DotCode.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\DotCode.Providers\DotCode.Providers.csproj" />
   </ItemGroup>
   <ItemGroup>

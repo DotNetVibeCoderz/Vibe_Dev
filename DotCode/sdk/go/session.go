@@ -390,6 +390,16 @@ func (s *Session) call(ctx context.Context, method string, extra map[string]any,
 // Abort cancels the running turn.
 func (s *Session) Abort(ctx context.Context) error { return s.call(ctx, "session.abort", nil, nil) }
 
+// Background moves the shell commands the running turn waits on to the background (Ctrl+B in the terminal);
+// it reports false when none was running.
+func (s *Session) Background(ctx context.Context) (bool, error) {
+	var r struct {
+		Moved bool `json:"moved"`
+	}
+	err := s.call(ctx, "session.background", nil, &r)
+	return r.Moved, err
+}
+
 // SetModel switches the model (any configured provider).
 func (s *Session) SetModel(ctx context.Context, model string) error {
 	err := s.call(ctx, "session.setModel", map[string]any{"model": model}, nil)

@@ -445,6 +445,12 @@ class DotCodeSession:
         """Cancels the running turn."""
         await self._call("session.abort")
 
+    async def background(self) -> bool:
+        """Moves the shell commands the running turn waits on to the background (Ctrl+B in the terminal).
+        Returns False when none was running."""
+        result = await self._call("session.background")
+        return bool(result.get("moved")) if isinstance(result, dict) else False
+
     async def set_model(self, model: str) -> None:
         await self._call("session.setModel", model=model)
         self.model = model

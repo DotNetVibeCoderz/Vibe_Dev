@@ -47,7 +47,7 @@ Objek `settings` mentah tetap tersedia sebagai jalan keluar untuk pengaturan yan
 
 `send` memulai satu giliran dan langsung kembali; giliran berakhir dengan event `turn.completed` (kegagalan datang sebagai event `error`). `sendAndWait` mengembalikan hasil giliran (teks, alasan berhenti, usage, biaya). TypeScript, Python, Rust dan .NET juga menyediakan `stream(...)`, iterator atas event satu giliran.
 
-Metode sesi lain: `abort`, `setModel`, `setPermissionMode`, `setReasoningEffort`, `compact`, `clear`, `getMessages`, `listTools`. Metode klien: `resumeSession` (dan fork), `listSessions`, `listModels`, `ping`, `forceStop`.
+Metode sesi lain: `abort`, `background` (pindahkan perintah shell yang berjalan ke latar belakang), `setModel`, `setPermissionMode`, `setReasoningEffort`, `compact`, `clear`, `getMessages`, `listTools`. Metode klien: `resumeSession` (dan fork), `listSessions`, `listModels`, `ping`, `forceStop`.
 
 ## .NET
 
@@ -204,7 +204,7 @@ Kontraknya adalah [`schema/protocol.schema.json`](../../schema/protocol.schema.j
 | Klien → server | Server → klien |
 |---|---|
 | `initialize`, `ping`, `shutdown` | notifikasi `session.event` (setiap event engine) |
-| `session.create`, `session.resume`, `session.send`, `session.abort`, `session.close` | `permission.request` → `{decision, feedback?, rule?, updatedInput?}` |
+| `session.create`, `session.resume`, `session.send`, `session.abort`, `session.background`, `session.close` | `permission.request` → `{decision, feedback?, rule?, updatedInput?}` |
 | `session.setModel`, `session.setMode`, `session.setEffort`, `session.compact`, `session.clear` | `user.question` → `{answers}` |
 | `session.messages`, `session.info`, `session.list`, `models.list`, `tools.list` | `plan.review` → `{approval, feedback?}` · `tool.call` → `{content, isError?}` |
 

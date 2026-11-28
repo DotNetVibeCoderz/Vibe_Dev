@@ -304,6 +304,13 @@ impl Session {
         self.call("session.abort", json!({})).map(|_| ())
     }
 
+    /// Moves the shell commands the running turn waits on to the background (Ctrl+B in the terminal);
+    /// `false` when none was running.
+    pub fn background(&self) -> Result<bool> {
+        self.call("session.background", json!({}))
+            .map(|v| v.get("moved").and_then(Value::as_bool).unwrap_or(false))
+    }
+
     /// Switches the model (any configured provider).
     pub fn set_model(&self, model: &str) -> Result<()> {
         self.call("session.setModel", json!({"model": model}))?;

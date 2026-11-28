@@ -91,8 +91,15 @@ Perintah shell yang berjalan pada event agen, dengan format Claude Code:
 | `SessionStart` / `SessionEnd` | `startup`/`resume`… / alasan | Mulai/lanjut, keluar | tambah konteks |
 | `Notification` | `permission_prompt` | Dialog izin muncul | notifikasi |
 | `PreCompact` / `PostCompact` | `manual` / `auto` | Sebelum / sesudah kompaksi (`compact_summary`) | tambah konteks setelah kompaksi |
+| `InstructionsLoaded` | `session_start` / `compact` | Setiap file memori (DOTCODE.md, CLAUDE.md, AGENTS.md…) yang masuk ke prompt (`file_path`, `memory_type`) | amati |
+| `CwdChanged` | — | Direktori kerja shell berubah (`old_cwd`, `new_cwd`) | amati |
+| `FileChanged` | nama file (`.env\|package.json`) | File proyek berubah di disk (`file_path`, `change_type`); `.git`, `node_modules`, `bin`, `obj`… diabaikan | amati |
+| `ConfigChange` | `user_settings` / `project_settings` / `local_settings` | File pengaturan berubah (`file_path`) | amati |
+| `WorktreeCreate` / `WorktreeRemove` | tipe agen / — | Sebelum worktree subagent dibuat / setelah worktree yang tidak berubah dihapus | blokir pembuatan |
+| `TaskCreated` / `TaskCompleted` | — | Sebelum task dibuat / ditandai selesai (`task_subject`, `task_id`) | tolak (alasan ke model) |
+| `PreSkillShellCommand` | perintahnya | Sebelum `` !`perintah` `` di custom command atau skill dijalankan | lewati |
 
-Hook bertipe `"type": "command"` (payload lewat stdin) atau `"type": "http"` (payload di-POST sebagai JSON; body respons 2xx dibaca seperti stdout, selain itu dianggap gagal):
+Hook bertipe `"type": "command"` (payload lewat stdin), `"type": "http"` (payload di-POST sebagai JSON; body respons 2xx dibaca seperti stdout, selain itu dianggap gagal) atau `"type": "mcp_tool"` (memanggil tool dari server MCP yang terhubung: `{"type":"mcp_tool","server":"policy","tool":"check","input":{…}}`; argumen default-nya payload hook, teks hasil tool dibaca seperti stdout dan error tool dianggap gagal):
 
 ```json
 { "type": "http", "url": "https://policy.example.com/hook", "timeout": 10,
