@@ -67,6 +67,8 @@ public abstract class Tool
     public virtual bool IsEnabled(AgentSession session) => true;
     /// <summary>Max characters of result text sent to the model before truncation to a temp file.</summary>
     public virtual int MaxResultChars => 30_000;
+    /// <summary>Per-call variant of <see cref="MaxResultChars"/> (e.g. Read with allow_large).</summary>
+    public virtual int MaxResultCharsFor(JsonElement input) => MaxResultChars;
 
     /// <summary>User-facing call label, e.g. <c>Read(src/App.cs)</c> or <c>Bash(npm test)</c>.</summary>
     public virtual string DisplayName(JsonElement input, AgentSession session) => Name;

@@ -1,6 +1,6 @@
 # DotCode — Progress / Progres
 
-*Last updated: 2026-09-28 · v0.1.0* — Legend: ✅ done · 🟡 partial · ⏳ planned
+*Last updated: 2026-11-28 · v0.4.0 released, v0.5 in progress* — Legend: ✅ done · 🟡 partial · ⏳ planned
 
 > 🇮🇩 Dokumen ini melacak progres implementasi terhadap requirement ([requirements.md](requirements.md)) dan desain ([solution-design.md](solution-design.md)). Rencana ke depan ada di [PLAN.md](PLAN.md).
 
@@ -42,7 +42,7 @@
 | Text tool protocol fallback | ✅ | Contract-tested |
 | Retry/backoff, fallback chains, cost tracking | ✅ | |
 | Agent loop, parallel tools, interrupts | ✅ | |
-| Built-in tools (18) | ✅ | Read, Write, Edit, NotebookEdit, Glob, Grep, LSP, Bash, PowerShell, BashOutput, KillShell, WebFetch, WebSearch, TodoWrite, Agent, Skill, AskUserQuestion, ExitPlanMode (+ MCP resource tools) |
+| Built-in tools (23) | ✅ | Read, Write, Edit, NotebookEdit, Glob, Grep, LSP, Bash, PowerShell, BashOutput, KillShell, WebFetch, WebSearch, TodoWrite or TaskCreate/TaskUpdate/TaskList/TaskGet, ToolSearch, Agent, Skill, AskUserQuestion, ExitPlanMode (+ MCP resource tools) |
 | Permission engine & modes | ✅ | Claude Code rule syntax, compound command analysis |
 | Auto mode (classifier) | ✅ | `--permission-mode auto`, fail-safe (unclear → ask), prompt-injection hint, cached verdicts, cost tracked; verified live: curl\|bash → deny, force push → ask, python one-liner → allow |
 | Audit log (hash chain, redaction, `dotcode audit verify`) | ✅ | Opt-in `audit` setting; records tool calls with permission decision source, turn ends, optional prompts |
@@ -52,16 +52,16 @@
 | Sessions, resume, fork, export | ✅ | |
 | Checkpoints & rewind | ✅ | |
 | Auto/manual compaction | ✅ | |
-| Hooks (9 events) | ✅ | Claude Code JSON contract |
+| Hooks | ✅ | Claude Code JSON contract; event list in the v0.5 section below |
 | Skills, commands, subagents, output styles | ✅ | |
 | Plugins & marketplaces | ✅ | |
 | MCP client (stdio, Streamable HTTP, legacy HTTP+SSE, tools/prompts/resources) | ✅ | `http` auto-falls back to SSE for 2024-11-05 servers; disconnects fail pending calls; verified against `@modelcontextprotocol/server-everything` in `sse` and `streamableHttp` modes |
-| TUI | ✅ | Vim mode (`/vim`), Ctrl+R history search, Ctrl+O transcript viewer with search, bell/OSC 9/OSC 777 notifications, EN/ID UI strings (`tui.language`); image paste ⏳ |
+| TUI | ✅ | Vim mode (`/vim`), Ctrl+R history search, Ctrl+O transcript viewer with search, bell/OSC 9/OSC 777 notifications, EN/ID UI strings (`tui.language`), `/btw`, `/copy`, `/diff`, `/rename`; image paste ⏳ |
 | Headless (text/json/stream-json, stream-json input) | ✅ | |
 | JSON-RPC server (stdio, Content-Length, WebSocket + token) | ✅ | |
-| SDKs: .NET, TypeScript, Python, Go, Java, Rust | ✅ | 0.2 API redesign after the GitHub Copilot SDK conventions: `createSession` / `send` (dispatch) / `sendAndWait` / typed `on(...)` events / `defineTool` / `approveAll`. Typed tool parameters instead of hand-written JSON schemas (TS schema builder or Zod 4, Python dataclass/TypedDict/pydantic, Go struct tags, Java records + `@ToolParam`, Rust `serde` + `schemars`, C# records + source-generated `JsonTypeInfo` — NativeAOT-safe), arguments validated before handlers run; typed events, permission decisions, built-in tool names, providers (BYOK) and MCP servers. Compile-time typo checks in tests (tsc `@ts-expect-error`, mypy). published as 0.2.0 on npm, PyPI, crates.io, the Go proxy and JitPack; .NET in 0.4.0 |
+| SDKs: .NET, TypeScript, Python, Go, Java, Rust | ✅ | 0.2 API redesign after the GitHub Copilot SDK conventions: `createSession` / `send` (dispatch) / `sendAndWait` / typed `on(...)` events / `defineTool` / `approveAll`. Typed tool parameters instead of hand-written JSON schemas (TS schema builder or Zod 4, Python dataclass/TypedDict/pydantic, Go struct tags, Java records + `@ToolParam`, Rust `serde` + `schemars`, C# records + source-generated `JsonTypeInfo` — NativeAOT-safe), arguments validated before handlers run; typed events, permission decisions, built-in tool names, providers (BYOK) and MCP servers. Compile-time typo checks in tests (tsc `@ts-expect-error`, mypy). Published as 0.2.0 on npm, PyPI, crates.io, the Go proxy and JitPack; .NET in 0.4.0 |
 | OpenRPC schema | ✅ | Code generation from schema ⏳ |
-| Tests | ✅ | 106 xUnit + 3 TS (+ type test) + 3 Python (+ mypy typo test) + 4 Go + 4 Java + 4 Rust (+ 4 doc-tests) SDK tests, all passing |
+| Tests | ✅ | 127 xUnit + 3 TS (+ type test) + 3 Python (+ mypy typo test) + 4 Go + 4 Java + 4 Rust (+ 4 doc-tests) SDK tests, all passing |
 | NativeAOT binaries & release pipeline | ✅ | win-x64, win-arm64, linux-x64, linux-arm64 (glibc 2.35+), osx-x64, osx-arm64 built on native runners (osx-x64 cross + Rosetta smoke test) and smoke-tested with a mock-model prompt; `.zip`/`.tar.gz`, SHA256SUMS, SPDX SBOM, provenance attestations; `build_binaries` dry run verified |
 | Installers & updates | ✅ | `install.sh` (Linux/macOS/Git Bash), `install.ps1` (Windows): checksum-verified, per-user; tested against the real v0.1.0 release and a tampered fake release; `dotcode update` (verified self-update); Scoop manifest |
 | Git worktrees | ✅ | `--worktree [name]` (auto-removed when unchanged), `dotcode worktree list\|remove\|prune`, subagent `isolation: worktree`, SDK/protocol `worktree` option in all 6 SDKs |
@@ -69,6 +69,30 @@
 | LSP tool | ✅ | 7 operations, built-in server defaults + `lsp.servers`, lazy start per workspace root, `<new-diagnostics>` after Edit/Write; verified with typescript-language-server and pyright (CI runs the TypeScript server) |
 | VS Code extension | ✅ | `ide/vscode`: chat webview (streaming, tools, diffs, todos, cost), permission cards + diff editor preview, ask-about-selection, model/mode pickers, questions, plan review, terminal launcher; 4 integration tests in real VS Code (CI under xvfb); VSIX attached to releases; published on the VS Code Marketplace as `GravicodeStudios.dotcode-vscode` |
 | Desktop app, JetBrains | ⏳ | See PLAN.md |
+
+## v0.5 — Core parity (2026-11-28, unreleased)
+
+Gap analysis against the public Claude Code changelog (up to 2.1.332); plan in [PLAN.md](PLAN.md#v05--core-parity-engine-every-surface-gets-it-for-free).
+
+| Item | Status | Notes |
+|---|---|---|
+| Hook events | ✅ | 15 events: `PreToolUse`, `PermissionRequest`, `PermissionDenied`, `PostToolUse` (success only), `PostToolUseFailure`, `UserPromptSubmit`, `Stop`, `StopFailure`, `SubagentStart`, `SubagentStop`, `SessionStart`, `SessionEnd`, `Notification`, `PreCompact`, `PostCompact`; matchers for session source, compaction trigger, agent type, error code |
+| `http` hooks | ✅ | JSON POST, 2xx body parsed like stdout; header `$VAR` expansion only for `allowedEnvVars` |
+| `onFailure: "block"` | ✅ | Command and http hooks; start failure, timeout, exit ≠ 0/2, non-2xx |
+| Hook output cap | ✅ | 50,000 chars per stream, rest drained (runaway hooks can't flood memory or context) |
+| `permissions.denyInsteadOfPrompting` | ✅ | Deny + continue; runs `PermissionDenied` hooks |
+| `permissions.blockWritesOutsideWorkingDirectories` | ✅ | Applies in every mode incl. bypass |
+| Read `allow_large` | ✅ | Up to 16 MB, only when it fits in half the free context |
+| Task tools | ✅ | `TaskCreate`/`TaskUpdate`/`TaskList`/`TaskGet`, ids never reused, `blockedBy` enforced, replayed on resume/rewind; opt-in `"taskTools": true` (TodoWrite stays the default: simpler for smaller models) |
+| ToolSearch / deferred MCP tools | ✅ | Above `toolSearchThreshold` (40) MCP schemas are deferred; `select:` / keyword / `+required` queries; loaded set survives resume |
+| Idle compaction | ✅ | TUI; needs `promptCacheTtl: "1h"` (new Anthropic `ttl` support) — with the 5-minute default it would only add a call |
+| Subagent `effort`, `autoCompactWindow`, `subagentEffort` | ✅ | Agent tool input, agent frontmatter, setting |
+| TUI `/btw`, `/copy`, `/diff`, `/rename` | ✅ | `/btw` runs alongside a turn, no tools, not saved; `/copy` = OS clipboard tool + OSC 52 |
+| SDK built-in tool names | ✅ | Task* and ToolSearch added in all six SDKs |
+| Image paste, `/release-notes`, idle compaction in `dotcode serve` | ⏳ | Next |
+| Permission prompt counter ("2 of 5") | — | Not applicable: DotCode serializes permission prompts, so they never stack |
+
+Verified: 127 xUnit tests (20 new in `ParityTests` + 1 Anthropic TTL contract test), Go/TS/Python SDK tests, Rust/Java compile, NativeAOT win-x64 publish with zero AOT/trim warnings and a mock-model smoke run.
 
 ## Real-LLM test log (2026-09-28)
 

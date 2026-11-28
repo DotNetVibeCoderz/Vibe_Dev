@@ -57,11 +57,13 @@ description: Expert code reviewer. Use after writing or modifying code.
 tools: Read, Grep, Glob, Bash
 model: inherit          # inherit | fast | planner | subagent | provider:model
 isolation: worktree     # optional: work in its own git worktree
+effort: low             # optional: reasoning effort (low | medium | high | xhigh)
+autoCompactWindow: 60000  # optional: compact this subagent's context earlier than the model window
 ---
 You are a senior code reviewer. …
 ```
 
-The model delegates through the `Agent` tool (`subagent_type`). Subagents have their own context window; only their final report returns. `/agents` lists them. With `isolation: worktree` (or the tool input `"isolation": "worktree"`) the subagent gets a fresh git worktree on its own branch — see [Git worktrees](worktrees.md).
+The model delegates through the `Agent` tool (`subagent_type`). Subagents have their own context window; only their final report returns. `/agents` lists them. With `isolation: worktree` (or the tool input `"isolation": "worktree"`) the subagent gets a fresh git worktree on its own branch — see [Git worktrees](worktrees.md). The Agent tool also takes `effort`; without it the definition's `effort`, then the `subagentEffort` setting, then the caller's effort apply.
 
 ## Hooks
 
@@ -79,13 +81,29 @@ Shell commands that run on agent events, configured in settings (or in a plugin'
 
 | Event | When | Can |
 |---|---|---|
-| `PreToolUse` | Before a tool runs (matcher = tool name regex) | block, allow/deny/ask, rewrite input |
-| `PostToolUse` | After a tool runs | add feedback/context for the model |
-| `UserPromptSubmit` | Before a prompt is sent | block, add context (stdout) |
-| `Stop` / `SubagentStop` | When the agent wants to stop | block with a reason → the agent continues |
-| `SessionStart` / `SessionEnd` | Start/resume, exit | add context |
-| `Notification` | A permission prompt is shown | notify (desktop toast, sound…) |
-| `PreCompact` | Before compaction | — |
+| Event | Matcher | When | Can |
+|---|---|---|---|
+| `PreToolUse` | tool name | Before a tool runs | block, allow/deny/ask, rewrite input |
+| `PermissionRequest` | tool name | A permission prompt is about to be shown | answer it: `"decision":{"behavior":"allow"\|"deny","message":…,"updatedInput":{…}}` |
+| `PermissionDenied` | tool name | A call was denied (rule, auto mode, `denyInsteadOfPrompting`, PermissionRequest hook) | `"retry": true` tells the model it may try again; add context |
+| `PostToolUse` | tool name | After a tool call succeeded | add feedback/context for the model |
+| `PostToolUseFailure` | tool name | After a tool call failed (`error` in the payload) | add feedback/context |
+| `UserPromptSubmit` | — | Before a prompt is sent | block, add context (stdout) |
+| `Stop` / `SubagentStop` | — / agent type | When the agent wants to stop (`last_assistant_message`) | block with a reason → the agent continues |
+| `StopFailure` | error code | A turn ended with a model/API error | — (output ignored) |
+| `SubagentStart` | agent type | A subagent is starting | block, add context given to the subagent |
+| `SessionStart` / `SessionEnd` | `startup`/`resume`… / reason | Start/resume, exit | add context |
+| `Notification` | `permission_prompt` | A permission prompt is shown | notify (desktop toast, sound…) |
+| `PreCompact` / `PostCompact` | `manual` / `auto` | Before / after compaction (`compact_summary`) | add context after compaction |
+
+Hooks are `"type": "command"` (payload on stdin) or `"type": "http"` (payload POSTed as JSON; a 2xx response body is read like stdout, anything else is a failure):
+
+```json
+{ "type": "http", "url": "https://policy.example.com/hook", "timeout": 10,
+  "headers": { "Authorization": "Bearer $POLICY_TOKEN" }, "allowedEnvVars": ["POLICY_TOKEN"], "onFailure": "block" }
+```
+
+Header values expand `$VAR` / `${VAR}` only for names listed in `allowedEnvVars` (others become empty). `"onFailure": "block"` (command or http) turns a hook that can't start, times out, exits with a code other than 0/2, or returns a non-2xx status into a block instead of letting the action through. Hook output is capped at 50,000 characters per stream.
 
 **Contract:** the hook receives JSON on stdin (`session_id`, `transcript_path`, `cwd`, `hook_event_name`, `tool_name`, `tool_input`, `tool_response`, `prompt` …). Exit `0` = success (stdout may be JSON: `{"decision":"block","reason":…}`, `{"continue":false,"stopReason":…}`, `{"systemMessage":…}`, `{"hookSpecificOutput":{"permissionDecision":"allow|deny|ask","updatedInput":{…},"additionalContext":"…"}}`); exit `2` = block with stderr as the reason; other codes = non-blocking error. Hooks run with Git Bash on Windows (cmd as fallback); `DOTCODE_PROJECT_DIR` / `CLAUDE_PROJECT_DIR` are set. Disable all hooks with `"disableAllHooks": true`.
 

@@ -32,6 +32,7 @@ public sealed class TodoWriteTool : Tool
     public override bool IsConcurrencySafe(JsonElement input) => false;
     public override PermissionTarget GetPermissionTarget(JsonElement input, AgentSession s) => new(PermissionKind.None);
     public override string DisplayName(JsonElement input, AgentSession s) => "Update Todos";
+    public override bool IsEnabled(AgentSession session) => !session.Runtime.TaskToolsEnabled;
 
     public static List<TodoItem> Parse(JsonElement input)
     {
@@ -84,6 +85,7 @@ public sealed class AgentTool : Tool
           "prompt":{"type":"string","description":"The task for the agent to perform"},
           "subagent_type":{"type":"string","description":"The type of specialized agent to use (default general-purpose)"},
           "model":{"type":"string","description":"Optional model override (role or provider:model)"},
+          "effort":{"type":"string","enum":["low","medium","high","xhigh"],"description":"Optional reasoning effort for the subagent (defaults to the agent definition's, then the subagent default, then yours)"},
           "isolation":{"type":"string","enum":["worktree"],"description":"Run the subagent in a fresh git worktree (isolated checkout on its own branch); unchanged worktrees are removed automatically"}},
          "required":["description","prompt"]}
         """);
@@ -121,8 +123,23 @@ public sealed class AgentTool : Tool
         }
 
         await using var child = session.CreateSubagent(def, ctx.ToolUseId, model, worktree);
+        if (AgentRuntime.ParseEffort(input.GetString("effort") ?? def.Effort ?? session.Runtime.Settings.SubagentEffort) is { } effort) child.Effort = effort;
         var sw = Stopwatch.StartNew();
         session.Emit(new SubagentStartedEvent(ctx.ToolUseId, type, Str(input, "description"), model.Qualified));
+        var hooks = session.Runtime.Hooks;
+        var startContext = new List<string>();
+        if (hooks.Has(Hooks.HookEvents.SubagentStart))
+        {
+            var hook = await hooks.RunAsync(Hooks.HookEvents.SubagentStart, type, w =>
+            {
+                w.WriteString("agent_id", child.Id);
+                w.WriteString("agent_type", type);
+                w.WriteString("description", Str(input, "description"));
+            }, session.Id, session.Store?.FilePath ?? "", ct).ConfigureAwait(false);
+            foreach (var m in hook.SystemMessages) session.Emit(new NoticeEvent(NoticeLevel.Warning, m));
+            if (hook.Block) return ToolResult.Error($"SubagentStart hook blocked the subagent: {hook.Reason}");
+            startContext.AddRange(hook.AdditionalContext);
+        }
         var toolUses = 0;
         var before = child.Sink;
         child.Sink = new DelegateEventSink(e =>
@@ -134,7 +151,8 @@ public sealed class AgentTool : Tool
         string? worktreeNote = null;
         try
         {
-            result = await child.RunTurnAsync(Str(input, "prompt"), null, ct).ConfigureAwait(false);
+            List<ContentPart>? extra = startContext.Count == 0 ? null : [new TextPart("<system-reminder>\nSubagentStart hook context:\n" + string.Join("\n", startContext) + "\n</system-reminder>")];
+            result = await child.RunTurnAsync(Str(input, "prompt"), extra, ct).ConfigureAwait(false);
         }
         finally
         {

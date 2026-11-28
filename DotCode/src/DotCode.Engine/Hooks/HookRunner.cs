@@ -18,8 +18,20 @@ public static class HookEvents
     public const string SessionEnd = "SessionEnd";
     public const string Notification = "Notification";
     public const string PreCompact = "PreCompact";
+    /// <summary>After a tool call failed (tool error); <see cref="PostToolUse"/> runs only for successful calls.</summary>
+    public const string PostToolUseFailure = "PostToolUseFailure";
+    /// <summary>Before a permission prompt is shown; a hook may allow or deny on the user's behalf.</summary>
+    public const string PermissionRequest = "PermissionRequest";
+    /// <summary>After a tool call was denied (rule, auto mode, denyInsteadOfPrompting); <c>retry: true</c> tells the model it may try again.</summary>
+    public const string PermissionDenied = "PermissionDenied";
+    public const string PostCompact = "PostCompact";
+    /// <summary>A turn ended because of a model/API error (output is ignored).</summary>
+    public const string StopFailure = "StopFailure";
+    /// <summary>A subagent is starting; additionalContext is given to the subagent.</summary>
+    public const string SubagentStart = "SubagentStart";
 
-    public static readonly string[] All = [PreToolUse, PostToolUse, UserPromptSubmit, Stop, SubagentStop, SessionStart, SessionEnd, Notification, PreCompact];
+    public static readonly string[] All = [PreToolUse, PostToolUse, PostToolUseFailure, PermissionRequest, PermissionDenied, UserPromptSubmit,
+        Stop, StopFailure, SubagentStart, SubagentStop, SessionStart, SessionEnd, Notification, PreCompact, PostCompact];
 }
 
 /// <summary>Aggregated result of the hooks that ran for one event.</summary>
@@ -38,6 +50,8 @@ public sealed class HookOutcome
     public string? StopReason { get; set; }
     public List<string> SystemMessages { get; } = [];
     public int HooksRun { get; set; }
+    /// <summary>PermissionDenied: a hook said the model may retry the call.</summary>
+    public bool Retry { get; set; }
 
     public static readonly HookOutcome None = new();
 }
@@ -69,7 +83,8 @@ public sealed class HookRunner(Dictionary<string, List<HookMatcher>> hooks, stri
     public async Task<HookOutcome> RunAsync(string eventName, string? matchValue, Action<Utf8JsonWriter> writePayload, string sessionId, string transcriptPath, CancellationToken ct)
     {
         if (disabled || !Hooks.TryGetValue(eventName, out var matchers)) return HookOutcome.None;
-        var commands = matchers.Where(m => MatcherApplies(m.Matcher, matchValue)).SelectMany(m => m.Hooks).Where(h => h.Type == "command" && h.Command.Length > 0).ToList();
+        var commands = matchers.Where(m => MatcherApplies(m.Matcher, matchValue)).SelectMany(m => m.Hooks)
+            .Where(h => h.Type switch { "command" => h.Command.Length > 0, "http" => h.Url is { Length: > 0 }, _ => false }).ToList();
         if (commands.Count == 0) return HookOutcome.None;
 
         var payload = DotCodeJson.Build(w =>
@@ -89,6 +104,13 @@ public sealed class HookRunner(Dictionary<string, List<HookMatcher>> hooks, stri
         foreach (var (hook, result) in commands.Zip(results))
         {
             outcome.HooksRun++;
+            if (result.Failed && string.Equals(hook.OnFailure, "block", StringComparison.OrdinalIgnoreCase))
+            {
+                outcome.Block = true;
+                var why = result.Stderr.Trim().Length > 0 ? result.Stderr.Trim() : $"exit code {result.Code}";
+                outcome.Reason = Join(outcome.Reason, $"{eventName} hook failed (onFailure: block): {why}");
+                continue;
+            }
             Apply(outcome, eventName, result);
         }
         return outcome;
@@ -103,7 +125,70 @@ public sealed class HookRunner(Dictionary<string, List<HookMatcher>> hooks, stri
         catch (ArgumentException) { return false; }
     }
 
-    private async Task<(int Code, string Stdout, string Stderr)> RunOne(HookCommand hook, string payload, CancellationToken ct)
+    /// <summary>Hook output kept per stream; anything beyond is drained and dropped so a runaway hook can't flood
+    /// memory or the model's context.</summary>
+    public const int MaxOutputChars = 50_000;
+
+    private static readonly HttpClient Http = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+
+    private readonly record struct HookRun(int Code, string Stdout, string Stderr, bool Failed);
+
+    private Task<HookRun> RunOne(HookCommand hook, string payload, CancellationToken ct) =>
+        hook.Type == "http" ? RunHttp(hook, payload, ct) : RunCommand(hook, payload, ct);
+
+    private static async Task<HookRun> RunHttp(HookCommand hook, string payload, CancellationToken ct)
+    {
+        var seconds = hook.Timeout ?? 60;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, hook.Url) { Content = new StringContent(payload, System.Text.Encoding.UTF8, "application/json") };
+            foreach (var (name, value) in hook.Headers ?? [])
+                request.Headers.TryAddWithoutValidation(name, ExpandAllowedEnv(value, hook.AllowedEnvVars));
+            using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false);
+            using var stream = await response.Content.ReadAsStreamAsync(linked.Token).ConfigureAwait(false);
+            var body = await ReadCappedAsync(new StreamReader(stream), linked.Token).ConfigureAwait(false);
+            if (response.IsSuccessStatusCode) return new HookRun(0, body, "", false);
+            var detail = body.Length > 0 ? ": " + TextUtil.FirstLine(body, 300) : "";
+            return new HookRun(1, "", $"HTTP {(int)response.StatusCode} from {hook.Url}{detail}", true);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new HookRun(1, "", $"hook timed out after {seconds}s: {hook.Url}", true);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or UriFormatException)
+        {
+            return new HookRun(1, "", $"hook request failed: {ex.Message}", true);
+        }
+    }
+
+    /// <summary>Expands <c>$NAME</c> and <c>${NAME}</c> for allow-listed variables; other references become empty so
+    /// a header can never leak an environment variable the hook author didn't name.</summary>
+    public static string ExpandAllowedEnv(string value, IReadOnlyCollection<string>? allowed) =>
+        Regex.Replace(value, @"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))", m =>
+        {
+            var name = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value;
+            return allowed is not null && allowed.Contains(name) ? Environment.GetEnvironmentVariable(name) ?? "" : "";
+        });
+
+    private static async Task<string> ReadCappedAsync(TextReader reader, CancellationToken ct)
+    {
+        var sb = new System.Text.StringBuilder();
+        var buffer = new char[8192];
+        var truncated = false;
+        int n;
+        while ((n = await reader.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false)) > 0)
+        {
+            var room = MaxOutputChars - sb.Length;
+            if (room > 0) sb.Append(buffer, 0, Math.Min(room, n));
+            if (n > room) truncated = true;
+        }
+        if (truncated) sb.Append($"\n… [hook output truncated at {MaxOutputChars:N0} characters]");
+        return sb.ToString();
+    }
+
+    private async Task<HookRun> RunCommand(HookCommand hook, string payload, CancellationToken ct)
     {
         ProcessStartInfo psi;
         if (ProcessRunner.BashPath is { } bash)
@@ -136,7 +221,12 @@ public sealed class HookRunner(Dictionary<string, List<HookMatcher>> hooks, stri
         try
         {
             using var p = Process.Start(psi);
-            if (p is null) return (1, "", "failed to start hook");
+            if (p is null) return new HookRun(1, "", "failed to start hook", true);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(hook.Timeout ?? 60));
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
+            // Read while writing: a hook that prints before reading stdin must not deadlock on a full pipe.
+            var stdout = ReadCappedAsync(p.StandardOutput, linked.Token);
+            var stderr = ReadCappedAsync(p.StandardError, linked.Token);
             // Hooks that don't read stdin may exit before we finish writing: that's fine.
             try
             {
@@ -144,25 +234,27 @@ public sealed class HookRunner(Dictionary<string, List<HookMatcher>> hooks, stri
                 p.StandardInput.Close();
             }
             catch (IOException) { }
-            var stdout = p.StandardOutput.ReadToEndAsync(ct);
-            var stderr = p.StandardError.ReadToEndAsync(ct);
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(hook.Timeout ?? 60));
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
-            try { await p.WaitForExitAsync(linked.Token).ConfigureAwait(false); }
+            try
+            {
+                await p.WaitForExitAsync(linked.Token).ConfigureAwait(false);
+                var o = await stdout.ConfigureAwait(false);
+                var e = await stderr.ConfigureAwait(false);
+                return new HookRun(p.ExitCode, o, e, p.ExitCode is not (0 or 2));
+            }
             catch (OperationCanceledException)
             {
                 ProcessRunner.Kill(p);
-                return (1, "", $"hook timed out after {hook.Timeout ?? 60}s: {hook.Command}");
+                if (ct.IsCancellationRequested) throw;
+                return new HookRun(1, "", $"hook timed out after {hook.Timeout ?? 60}s: {hook.Command}", true);
             }
-            return (p.ExitCode, await stdout.ConfigureAwait(false), await stderr.ConfigureAwait(false));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return (1, "", $"hook failed: {ex.Message}");
+            return new HookRun(1, "", $"hook failed: {ex.Message}", true);
         }
     }
 
-    private static void Apply(HookOutcome outcome, string eventName, (int Code, string Stdout, string Stderr) r)
+    private static void Apply(HookOutcome outcome, string eventName, HookRun r)
     {
         if (r.Code == 2)
         {
@@ -200,6 +292,14 @@ public sealed class HookRunner(Dictionary<string, List<HookMatcher>> hooks, stri
                         if (pd == "deny") { outcome.Block = true; outcome.Reason = Join(outcome.Reason, hso.GetString("permissionDecisionReason") ?? "Denied by hook"); }
                     }
                     if (hso.GetProp("updatedInput") is { } ui) outcome.UpdatedInput = ui.Clone();
+                    // PermissionRequest: {"decision": {"behavior": "allow"|"deny", "updatedInput": ..., "message": ...}}
+                    if (hso.GetProp("decision") is { ValueKind: JsonValueKind.Object } d && d.GetString("behavior") is { } behavior)
+                    {
+                        outcome.PermissionDecision = behavior;
+                        if (d.GetProp("updatedInput") is { } dui) outcome.UpdatedInput = dui.Clone();
+                        if (behavior == "deny") { outcome.Block = true; outcome.Reason = Join(outcome.Reason, d.GetString("message") ?? "Denied by PermissionRequest hook"); }
+                    }
+                    if (hso.GetBool("retry") == true) outcome.Retry = true;
                     if (hso.GetString("additionalContext") is { Length: > 0 } ac) outcome.AdditionalContext.Add(ac);
                 }
                 return;

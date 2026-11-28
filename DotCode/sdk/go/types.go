@@ -46,6 +46,11 @@ const (
 	BuiltinToolAskUserQuestion BuiltinTool = "AskUserQuestion"
 	BuiltinToolExitPlanMode    BuiltinTool = "ExitPlanMode"
 	BuiltinToolLSP             BuiltinTool = "LSP"
+	BuiltinToolTaskCreate      BuiltinTool = "TaskCreate"
+	BuiltinToolTaskUpdate      BuiltinTool = "TaskUpdate"
+	BuiltinToolTaskList        BuiltinTool = "TaskList"
+	BuiltinToolTaskGet         BuiltinTool = "TaskGet"
+	BuiltinToolToolSearch      BuiltinTool = "ToolSearch"
 )
 
 // Rule builds a permission rule for the tool, e.g. BuiltinToolBash.Rule("npm test:*") → "Bash(npm test:*)".

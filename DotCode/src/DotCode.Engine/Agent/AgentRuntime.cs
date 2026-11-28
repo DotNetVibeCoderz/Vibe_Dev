@@ -38,6 +38,8 @@ public sealed class AgentRuntime : IAsyncDisposable
     public BackgroundShellManager BackgroundShells { get; } = new();
     public GitInfo Git { get; }
     public List<Tool> BuiltinTools { get; }
+    /// <summary>Task* tools replace TodoWrite (setting <c>taskTools</c> or DOTCODE_TASK_TOOLS=1).</summary>
+    public bool TaskToolsEnabled => Settings.TaskTools ?? Environment.GetEnvironmentVariable("DOTCODE_TASK_TOOLS") is "1" or "true";
     public string MainModelReference { get; set; }
 
     private AgentRuntime(RuntimeOptions options)
@@ -126,14 +128,17 @@ public sealed class AgentRuntime : IAsyncDisposable
         return mode;
     }
 
-    public ReasoningEffort InitialEffort() => (Options.Effort ?? Settings.Effort)?.ToLowerInvariant() switch
+    public ReasoningEffort InitialEffort() => ParseEffort(Options.Effort ?? Settings.Effort) ?? ReasoningEffort.Medium;
+
+    /// <summary>Parses an effort name (off | low | medium | high | xhigh/max); null for unknown values.</summary>
+    public static ReasoningEffort? ParseEffort(string? value) => value?.Trim().ToLowerInvariant() switch
     {
         "off" or "none" => ReasoningEffort.Off,
         "low" => ReasoningEffort.Low,
         "high" => ReasoningEffort.High,
         "xhigh" or "max" => ReasoningEffort.XHigh,
         "medium" => ReasoningEffort.Medium,
-        _ => ReasoningEffort.Medium,
+        _ => null,
     };
 
     public AgentSession CreateSession(string? model = null, bool persist = true)

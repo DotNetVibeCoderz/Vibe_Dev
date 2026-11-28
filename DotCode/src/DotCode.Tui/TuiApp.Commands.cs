@@ -23,10 +23,13 @@ internal sealed partial class App
         ("agents", "List available subagents", false),
         ("bashes", "List and manage background shells", false),
         ("clear", "Clear conversation history and free up context", false),
+        ("btw", "Ask a quick side question without interrupting the current task (no tools, not saved)", true),
         ("compact", "Clear history but keep a summary in context. Optional: /compact [instructions]", false),
+        ("copy", "Copy the last response to the clipboard; /copy N copies the Nth-latest", false),
         ("config", "Open settings (theme, glyphs, spinner, verbosity, auto-compact…)", false),
         ("context", "Visualize current context usage as a colored grid", false),
         ("cost", "Show the total cost and duration of the current session", false),
+        ("diff", "Show uncommitted changes in the working tree (git status and diff stat)", false),
         ("doctor", "Diagnose and verify your DotCode installation and settings", false),
         ("effort", "Set reasoning effort: off | low | medium | high | xhigh", false),
         ("exit", "Exit the REPL", false),
@@ -40,6 +43,7 @@ internal sealed partial class App
         ("output-style", "Set the output style: default | explanatory | learning", false),
         ("permissions", "Manage allow & deny tool permission rules", false),
         ("plugin", "Manage plugins: list | install <src> | remove <name> | marketplace add <src>", false),
+        ("rename", "Name the current session: /rename <name>", true),
         ("resume", "Resume a conversation", false),
         ("review", "Review the current code changes", false),
         ("sandbox", "Show the shell sandbox status; /sandbox on | off to toggle it for this project", false),
@@ -484,6 +488,46 @@ internal sealed partial class App
                 }
                 var shells = _runtime.BackgroundShells.Shells;
                 Out(shells.Count == 0 ? [t.Dim("No background shells")] : shells.Select(s => $"{t.B(s.Id)} {t.Dim(s.Status)} {TextUtil.FirstLine(s.Command, w - 30)}"));
+                return true;
+
+            case "rename":
+                Echo();
+                if (args.Trim().Length == 0) { Out([t.Dim($"Current name: {_session.Title ?? "(untitled)"} · usage: /rename <name>")]); return true; }
+                _session.Rename(args);
+                Out([$"Session renamed to {t.B(_session.Title ?? args)}"]);
+                return true;
+
+            case "copy":
+            {
+                Echo();
+                var n = int.TryParse(args.Trim(), out var k) && k > 0 ? k : 1;
+                var replies = _session.Messages.Where(m => m.Role == Role.Assistant && m.Text.Trim().Length > 0).Select(m => m.Text.Trim()).ToList();
+                if (replies.Count < n) { Out([t.Dim("No response to copy yet.")]); return true; }
+                var text = replies[^n];
+                var how = Input.Clipboard.Copy(text, _screen);
+                Out([$"Copied {TextUtil.Plural(text.Split('\n').Length, "line")} ({text.Length:N0} chars) to the clipboard {t.Dim("via " + how)}"]);
+                return true;
+            }
+
+            case "diff":
+            {
+                Echo();
+                var status = ProcessRunner.TryRun("git", "status --short", _runtime.Cwd, 5000);
+                if (status is null) { Out([t.C("Not a git repository (or git is not installed).", t.Warning)]); return true; }
+                var stat = ProcessRunner.TryRun("git", "diff HEAD --stat", _runtime.Cwd, 5000) ?? "";
+                var lines = new List<string>();
+                if (status.Trim().Length == 0) lines.Add(t.C("Working tree clean.", t.Success));
+                else
+                {
+                    lines.AddRange(status.TrimEnd().Split('\n').Take(60).Select(l => l.TrimEnd('\r')));
+                    if (stat.Trim().Length > 0) { lines.Add(""); lines.AddRange(stat.TrimEnd().Split('\n').TakeLast(40).Select(l => t.Dim(l.TrimEnd('\r')))); }
+                }
+                Out(lines);
+                return true;
+            }
+
+            case "btw":
+                AskSideQuestion(args, raw);
                 return true;
 
             case "export":

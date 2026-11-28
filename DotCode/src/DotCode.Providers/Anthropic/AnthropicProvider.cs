@@ -385,7 +385,18 @@ public sealed class AnthropicProvider : IModelProvider
 
     // ---------------- request body ----------------
 
+    /// <summary>TTL for the cache_control blocks of the body being written (the body is written synchronously on
+    /// one thread, so a thread-static is race-free across concurrent requests).</summary>
+    [ThreadStatic] private static string? _cacheTtl;
+
     private void WriteBody(Utf8JsonWriter w, ModelRequest r, bool stream, bool countOnly)
+    {
+        _cacheTtl = r.PromptCacheTtl == "1h" ? "1h" : null;
+        try { WriteBodyCore(w, r, stream, countOnly); }
+        finally { _cacheTtl = null; }
+    }
+
+    private void WriteBodyCore(Utf8JsonWriter w, ModelRequest r, bool stream, bool countOnly)
     {
         var caps = GetCapabilities(r.Model);
         var thinking = r.Reasoning is { Effort: not ReasoningEffort.Off } && caps.Reasoning != ReasoningSupport.None;
@@ -509,6 +520,7 @@ public sealed class AnthropicProvider : IModelProvider
     {
         w.WriteStartObject("cache_control");
         w.WriteString("type", "ephemeral");
+        if (_cacheTtl is { } ttl) w.WriteString("ttl", ttl);
         w.WriteEndObject();
     }
 

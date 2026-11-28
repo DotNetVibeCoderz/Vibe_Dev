@@ -56,11 +56,13 @@ description: Reviewer kode ahli. Gunakan setelah menulis atau mengubah kode.
 tools: Read, Grep, Glob, Bash
 model: inherit          # inherit | fast | planner | subagent | provider:model
 isolation: worktree     # opsional: bekerja di git worktree sendiri
+effort: low             # opsional: tingkat reasoning (low | medium | high | xhigh)
+autoCompactWindow: 60000  # opsional: kompaksi konteks subagent lebih awal dari jendela model
 ---
 Anda adalah reviewer kode senior. …
 ```
 
-Dengan `isolation: worktree` (atau input tool `"isolation": "worktree"`) subagent mendapat git worktree baru di branch sendiri — lihat [Git worktree](worktree.md).
+Dengan `isolation: worktree` (atau input tool `"isolation": "worktree"`) subagent mendapat git worktree baru di branch sendiri — lihat [Git worktree](worktree.md). Tool Agent juga menerima `effort`; tanpa itu berlaku `effort` definisi, lalu setting `subagentEffort`, lalu effort pemanggil.
 
 ## Hooks
 
@@ -75,15 +77,29 @@ Perintah shell yang berjalan pada event agen, dengan format Claude Code:
 }
 ```
 
-| Event | Kapan | Bisa |
-|---|---|---|
-| `PreToolUse` | Sebelum tool berjalan | blokir, allow/deny/ask, ubah input |
-| `PostToolUse` | Setelah tool berjalan | tambah umpan balik/konteks |
-| `UserPromptSubmit` | Sebelum prompt dikirim | blokir, tambah konteks |
-| `Stop` / `SubagentStop` | Saat agen hendak berhenti | blokir dengan alasan → agen lanjut |
-| `SessionStart` / `SessionEnd` | Mulai/lanjut, keluar | tambah konteks |
-| `Notification` | Dialog izin muncul | notifikasi |
-| `PreCompact` | Sebelum kompaksi | — |
+| Event | Matcher | Kapan | Bisa |
+|---|---|---|---|
+| `PreToolUse` | nama tool | Sebelum tool berjalan | blokir, allow/deny/ask, ubah input |
+| `PermissionRequest` | nama tool | Dialog izin akan muncul | menjawabnya: `"decision":{"behavior":"allow"\|"deny","message":…}` |
+| `PermissionDenied` | nama tool | Panggilan ditolak (rule, auto mode, `denyInsteadOfPrompting`, hook) | `"retry": true` memberi tahu model boleh mencoba lagi |
+| `PostToolUse` | nama tool | Setelah tool berhasil | tambah umpan balik/konteks |
+| `PostToolUseFailure` | nama tool | Setelah tool gagal (`error` di payload) | tambah umpan balik/konteks |
+| `UserPromptSubmit` | — | Sebelum prompt dikirim | blokir, tambah konteks |
+| `Stop` / `SubagentStop` | — / tipe agen | Saat agen hendak berhenti | blokir dengan alasan → agen lanjut |
+| `StopFailure` | kode error | Turn berakhir karena error model/API | — (output diabaikan) |
+| `SubagentStart` | tipe agen | Subagent mulai | blokir, tambah konteks untuk subagent |
+| `SessionStart` / `SessionEnd` | `startup`/`resume`… / alasan | Mulai/lanjut, keluar | tambah konteks |
+| `Notification` | `permission_prompt` | Dialog izin muncul | notifikasi |
+| `PreCompact` / `PostCompact` | `manual` / `auto` | Sebelum / sesudah kompaksi (`compact_summary`) | tambah konteks setelah kompaksi |
+
+Hook bertipe `"type": "command"` (payload lewat stdin) atau `"type": "http"` (payload di-POST sebagai JSON; body respons 2xx dibaca seperti stdout, selain itu dianggap gagal):
+
+```json
+{ "type": "http", "url": "https://policy.example.com/hook", "timeout": 10,
+  "headers": { "Authorization": "Bearer $POLICY_TOKEN" }, "allowedEnvVars": ["POLICY_TOKEN"], "onFailure": "block" }
+```
+
+Nilai header hanya mengekspansi `$VAR` / `${VAR}` untuk nama di `allowedEnvVars` (lainnya menjadi kosong). `"onFailure": "block"` membuat hook yang gagal start, timeout, keluar dengan kode selain 0/2, atau membalas non-2xx memblokir aksi alih-alih meloloskannya. Output hook dibatasi 50.000 karakter per stream.
 
 **Kontrak:** hook menerima JSON di stdin (`session_id`, `cwd`, `hook_event_name`, `tool_name`, `tool_input`, `tool_response`, `prompt` …). Keluar `0` = sukses (stdout boleh JSON keputusan), keluar `2` = blokir dengan stderr sebagai alasan, kode lain = error non-blokir. Di Windows hook dijalankan dengan Git Bash.
 

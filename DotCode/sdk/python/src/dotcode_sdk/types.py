@@ -33,6 +33,11 @@ class BuiltinTool(str, enum.Enum):
     ASK_USER_QUESTION = "AskUserQuestion"
     EXIT_PLAN_MODE = "ExitPlanMode"
     LSP = "LSP"
+    TASK_CREATE = "TaskCreate"
+    TASK_UPDATE = "TaskUpdate"
+    TASK_LIST = "TaskList"
+    TASK_GET = "TaskGet"
+    TOOL_SEARCH = "ToolSearch"
 
     def __str__(self) -> str:
         return self.value

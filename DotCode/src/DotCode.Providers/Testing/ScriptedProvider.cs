@@ -56,6 +56,7 @@ public sealed class ScriptedProvider : IModelProvider
             ? new ScriptedResponse { Text = "Done." }
             : new ScriptedResponse { Text = "Echo: " + lastText };
 
+        if (response.Error is { } error) throw new ModelProviderException(_id, error.Code, error.Message, error.Retryable);
         yield return new MessageStarted("msg_" + Guid.NewGuid().ToString("n")[..12], request.Model);
         if (response.Thinking is { Length: > 0 } th)
         {
@@ -110,6 +111,9 @@ public sealed class ScriptedProvider : IModelProvider
                 Thinking = r.GetString("thinking"),
                 InputTokens = r.GetProp("usage")?.GetInt("input"),
                 OutputTokens = r.GetProp("usage")?.GetInt("output"),
+                Error = r.GetProp("error") is { ValueKind: JsonValueKind.Object } err
+                    ? (err.GetString("code") ?? "server_error", err.GetString("message") ?? "scripted error", err.GetBool("retryable") ?? false)
+                    : null,
             };
             if (r.GetProp("toolCalls") is { ValueKind: JsonValueKind.Array } calls)
                 foreach (var c in calls.EnumerateArray())
@@ -128,6 +132,8 @@ public sealed class ScriptedResponse
     public List<ScriptedToolCall> ToolCalls { get; init; } = [];
     public long? InputTokens { get; init; }
     public long? OutputTokens { get; init; }
+    /// <summary>Simulated provider failure: <c>{"error":{"code":"overloaded","message":"…","retryable":true}}</c>.</summary>
+    public (string Code, string Message, bool Retryable)? Error { get; init; }
 }
 
 public sealed record ScriptedToolCall(string Name, JsonElement Input);

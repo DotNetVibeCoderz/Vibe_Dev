@@ -42,7 +42,9 @@ Untuk migrasi, DotCode juga membaca `.claude/settings*.json` proyek dari Claude 
     "defaultMode": "default",               // default | acceptEdits | auto | plan | bypassPermissions
     "autoMode": { "enabled": true, "model": "openai:gpt-5-mini", "guidance": "..." },
     "additionalDirectories": ["../shared-lib"],
-    "disableBypassPermissionsMode": false   // true di managed settings untuk melarang bypass
+    "disableBypassPermissionsMode": false,  // true di managed settings untuk melarang bypass
+    "denyInsteadOfPrompting": false,        // tolak alih-alih menunggu dialog izin (eksekusi tanpa pengawasan)
+    "blockWritesOutsideWorkingDirectories": false  // batas keras Write/Edit, bahkan di mode bypass
   },
 
   "hooks": { "PostToolUse": [ { "matcher": "Edit|Write", "hooks": [ { "type": "command", "command": "dotnet format" } ] } ] },
@@ -73,6 +75,12 @@ Untuk migrasi, DotCode juga membaca `.claude/settings*.json` proyek dari Claude 
   "autoCompact": true,
   "autoCompactThreshold": 0.85,
   "promptCaching": true,
+  "promptCacheTtl": "5m",                   // 5m | 1h (Anthropic/Bedrock/Vertex; 1h mengaktifkan idle compaction)
+  "idleCompaction": true,                   // kompaksi chat 100k+ token yang menganggur 55 menit sebelum cache 1 jam habis
+  "idleCompactMinTokens": 100000, "idleCompactAfterMinutes": 55,
+  "taskTools": false,                       // TaskCreate/TaskUpdate/TaskList/TaskGet menggantikan TodoWrite
+  "toolSearchThreshold": 40,                // tunda skema tool MCP di balik ToolSearch di atas jumlah ini (0 selalu, -1 tidak pernah)
+  "subagentEffort": "low",                  // effort default untuk subagent
   "budget": { "maxUsdPerSession": 5, "action": "warn" },
   "allowedProviders": ["ollama"],            // kebijakan: hanya provider ini yang boleh dipakai
   "webSearch": { "provider": "tavily", "apiKey": "${env:TAVILY_API_KEY}" },

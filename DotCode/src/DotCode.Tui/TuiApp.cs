@@ -247,6 +247,8 @@ internal sealed partial class App : IInteractionHandler
                 // Like Claude Code, the whimsical verb changes as the work goes on.
                 if (_busy && (DateTime.UtcNow - _verbChangedAt).TotalSeconds > 15) RotateVerb();
                 if (_flash is not null && DateTime.UtcNow > _flashUntil) { _flash = null; _dirty = true; }
+                if (!_busy && _modal is null && _input.IsEmpty && _session.IdleCompactionDue(DateTimeOffset.UtcNow))
+                    StartTurn(async ct => { await _session.CompactIfIdleAsync(ct).ConfigureAwait(false); return (TurnResult?)null; }, showSpinner: true);
                 break;
             case TurnDoneUiEvent d:
                 OnTurnDone(d.Result, d.Error);
@@ -395,7 +397,7 @@ internal sealed partial class App : IInteractionHandler
 
     private List<string> RenderToolBlock(PendingTool p, ToolCompletedEvent c, int w)
     {
-        if (p.Name == "TodoWrite" && !c.IsError) return _blocks.Todos(_session.Todos, w);
+        if (p.Name is "TodoWrite" or "TaskCreate" or "TaskUpdate" && !c.IsError) return _blocks.Todos(_session.Todos, w);
         var state = c.Rejected ? ToolState.Rejected : c.IsError ? ToolState.Error : ToolState.Success;
         var lines = new List<string> { _blocks.ToolHeader(p.DisplayName, state, w) };
         if (p.IsSubagent && !c.IsError)
@@ -456,6 +458,13 @@ internal sealed partial class App : IInteractionHandler
         if (text.Trim().Length == 0) return;
         AddHistory(text);
         var w = _screen.ContentWidth;
+
+        // A side question runs alongside the current turn instead of waiting in the queue.
+        if (text.StartsWith("/btw", StringComparison.Ordinal) && (text.Length == 4 || char.IsWhiteSpace(text[4])))
+        {
+            AskSideQuestion(text[4..].Trim(), text);
+            return;
+        }
 
         if (_busy)
         {
@@ -530,6 +539,31 @@ internal sealed partial class App : IInteractionHandler
             }
             catch (OperationCanceledException) { Post(new TurnDoneUiEvent(null, null)); }
             catch (Exception ex) { Post(new TurnDoneUiEvent(null, ex)); }
+        });
+    }
+
+    private void AskSideQuestion(string question, string raw)
+    {
+        var w = _screen.ContentWidth;
+        Commit(_blocks.User(raw, w));
+        if (question.Length == 0) { Commit(_blocks.Notice(NoticeLevel.Info, "Usage: /btw <question> — answered from the conversation so far, without tools; nothing is added to the history.", w)); return; }
+        _ = Task.Run(async () =>
+        {
+            string? answer = null;
+            Exception? error = null;
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+                answer = await _session.AskSideQuestionAsync(question, cts.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) { error = ex; }
+            Post(new ActionUiEvent(() =>
+            {
+                var width = _screen.ContentWidth;
+                if (error is not null) Commit(_blocks.Notice(NoticeLevel.Error, $"Side question failed: {error.Message}", width));
+                else Commit(_blocks.Assistant((answer is { Length: > 0 } a ? a : "(no answer)") + "\n\n*(side answer — not added to the conversation)*", width));
+                _dirty = true;
+            }));
         });
     }
 

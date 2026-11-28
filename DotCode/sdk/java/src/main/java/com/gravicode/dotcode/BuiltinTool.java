@@ -19,7 +19,12 @@ public enum BuiltinTool {
     SKILL("Skill"),
     ASK_USER_QUESTION("AskUserQuestion"),
     EXIT_PLAN_MODE("ExitPlanMode"),
-    LSP("LSP");
+    LSP("LSP"),
+    TASK_CREATE("TaskCreate"),
+    TASK_UPDATE("TaskUpdate"),
+    TASK_LIST("TaskList"),
+    TASK_GET("TaskGet"),
+    TOOL_SEARCH("ToolSearch");
 
     private final String value;
 

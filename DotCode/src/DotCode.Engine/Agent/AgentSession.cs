@@ -61,6 +61,10 @@ public sealed partial class AgentSession : IAsyncDisposable
     public Util.WorktreeInfo? Worktree { get; init; }
     public List<Message> Messages { get; } = [];
     public List<TodoItem> Todos { get; private set; } = [];
+    /// <summary>Structured task list of the Task* tools; shared with subagents.</summary>
+    public TaskBoard Tasks { get; }
+    /// <summary>The main session at the top of the subagent chain.</summary>
+    public AgentSession Root { get { var s = this; while (s.Parent is not null) s = s.Parent; return s; } }
     public PermissionMode Mode { get; private set; }
     public bool BypassAvailable { get; }
     /// <summary>Auto mode is part of the Shift+Tab cycle (enabled in settings or started in auto mode).</summary>
@@ -95,6 +99,9 @@ public sealed partial class AgentSession : IAsyncDisposable
     public bool IsBusy { get; private set; }
     public bool IsSubagent => Parent is not null;
     public DateTimeOffset StartedAt { get; } = DateTimeOffset.UtcNow;
+    /// <summary>When the last turn finished (idle compaction measures from here).</summary>
+    public DateTimeOffset? LastTurnEndedAt { get; private set; }
+    private bool _idleCompacted;
     internal bool RejectedThisTurn { get; set; }
     internal int MessagesAtLastCall { get; set; }
 
@@ -111,6 +118,7 @@ public sealed partial class AgentSession : IAsyncDisposable
         BypassAvailable = parent?.BypassAvailable ?? (Mode == PermissionMode.BypassPermissions || runtime.Options.AllowDangerouslySkipPermissions) && !Permissions.BypassDisabled;
         AutoModeAvailable = parent?.AutoModeAvailable ?? (Mode == PermissionMode.Auto || runtime.Settings.Permissions?.AutoMode?.Enabled == true);
         Effort = parent?.Effort ?? runtime.InitialEffort();
+        Tasks = parent?.Tasks ?? new TaskBoard();
         Checkpoints = parent?.Checkpoints ?? new CheckpointManager(Path.Combine(DotCodePaths.ProjectDataDir(runtime.Cwd), "checkpoints", id));
         OutputStyle = runtime.Options.OutputStyle ?? runtime.Settings.OutputStyle;
         CustomSystemPrompt = runtime.Options.SystemPrompt;
@@ -154,6 +162,22 @@ public sealed partial class AgentSession : IAsyncDisposable
 
     internal void RestoreTodosFromHistory()
     {
+        // Deferred tools the conversation already used stay loaded after a resume.
+        LoadDeferredTools(Messages.SelectMany(m => m.ToolUses).Select(t => t.Name).Where(n => n.StartsWith("mcp__", StringComparison.Ordinal)));
+        if (Runtime.TaskToolsEnabled || Messages.Any(m => m.ToolUses.Any(t => t.Name is "TaskCreate" or "TaskUpdate")))
+        {
+            // Replay task operations in order: ids are assigned sequentially, so the board comes back identical.
+            var board = new TaskBoard();
+            foreach (var call in Messages.SelectMany(m => m.ToolUses))
+            {
+                if (call.Name == "TaskCreate") board.Create(call.Input.GetString("subject") ?? "", call.Input.GetString("description") ?? "", call.Input.GetString("activeForm"));
+                else if (call.Name == "TaskUpdate" && call.Input.GetProp("taskId") is { } id)
+                    board.Update(id.ValueKind == JsonValueKind.Number ? id.GetRawText() : id.GetString() ?? "", call.Input);
+            }
+            Tasks.ReplaceWith(board);
+            Todos = Tasks.ToTodos();
+            return;
+        }
         for (var i = Messages.Count - 1; i >= 0; i--)
         {
             var call = Messages[i].ToolUses.LastOrDefault(t => t.Name == "TodoWrite");
@@ -187,6 +211,52 @@ public sealed partial class AgentSession : IAsyncDisposable
         return tools.GroupBy(t => t.Name).Select(g => g.Last()).ToList();
     }
 
+    // ---------------- deferred tools (ToolSearch) ----------------
+
+    private readonly HashSet<string> _loadedDeferred = new(StringComparer.Ordinal);
+    private readonly Lock _deferredGate = new();
+
+    /// <summary>MCP tool schemas are deferred when more MCP tools are connected than <c>toolSearchThreshold</c>
+    /// (default 40; 0 = always, -1 = never). Models that can't handle it can turn it off.</summary>
+    public bool ToolSearchActive
+    {
+        get
+        {
+            var threshold = Runtime.Settings.ToolSearchThreshold ?? 40;
+            if (threshold < 0) return false;
+            if (Runtime.Options.Tools is { Count: > 0 } whitelist && !whitelist.Contains("ToolSearch", StringComparer.OrdinalIgnoreCase)) return false;
+            var count = Runtime.Mcp.CreateTools().Count(t => t.Name.StartsWith("mcp__", StringComparison.Ordinal));
+            return count > 0 && count > threshold;
+        }
+    }
+
+    /// <summary>Tools whose schemas are not sent until ToolSearch loads them.</summary>
+    public IReadOnlyList<Tool> DeferredTools() =>
+        ToolSearchActive ? [.. GetTools().Where(t => t.Name.StartsWith("mcp__", StringComparison.Ordinal))] : [];
+
+    public void LoadDeferredTools(IEnumerable<string> names)
+    {
+        lock (_deferredGate) foreach (var n in names) _loadedDeferred.Add(n);
+    }
+
+    public bool IsDeferredLoaded(string name) { lock (_deferredGate) return _loadedDeferred.Contains(name); }
+
+    /// <summary>Tools sent with a model request: everything except deferred tools that haven't been loaded.</summary>
+    public IReadOnlyList<Tool> GetRequestTools()
+    {
+        var tools = GetTools();
+        if (!ToolSearchActive) return tools;
+        lock (_deferredGate)
+            return [.. tools.Where(t => !t.Name.StartsWith("mcp__", StringComparison.Ordinal) || _loadedDeferred.Contains(t.Name))];
+    }
+
+    /// <summary>Names of deferred tools not loaded yet (listed in the system prompt).</summary>
+    public IReadOnlyList<string> UnloadedDeferredToolNames()
+    {
+        var deferred = DeferredTools();
+        lock (_deferredGate) return [.. deferred.Where(t => !_loadedDeferred.Contains(t.Name)).Select(t => t.Name)];
+    }
+
     public Tool? FindTool(string name) => GetTools().FirstOrDefault(t => t.Name == name)
         ?? GetTools().FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
 
@@ -196,7 +266,11 @@ public sealed partial class AgentSession : IAsyncDisposable
         try
         {
             if (Runtime.Hooks.Has(HookEvents.Notification))
-                _ = Runtime.Hooks.RunAsync(HookEvents.Notification, null, w => w.WriteString("message", $"DotCode needs your permission to use {request.ToolName}"), Id, Store?.FilePath ?? "", ct);
+                _ = Runtime.Hooks.RunAsync(HookEvents.Notification, "permission_prompt", w =>
+                {
+                    w.WriteString("message", $"DotCode needs your permission to use {request.ToolName}");
+                    w.WriteString("notification_type", "permission_prompt");
+                }, Id, Store?.FilePath ?? "", ct);
             return await Interaction.RequestPermissionAsync(request, ct).ConfigureAwait(false);
         }
         finally { _permissionGate.Release(); }
@@ -294,7 +368,13 @@ public sealed partial class AgentSession : IAsyncDisposable
                     var hookEvent = IsSubagent ? HookEvents.SubagentStop : HookEvents.Stop;
                     if (Runtime.Hooks.Has(hookEvent) && _stopHookRetries < 3)
                     {
-                        var hook = await Runtime.Hooks.RunAsync(hookEvent, null, w => w.WriteBoolean("stop_hook_active", _stopHookRetries > 0), Id, Store?.FilePath ?? "", ct).ConfigureAwait(false);
+                        var agentType = AgentDefinition?.QualifiedName;
+                        var hook = await Runtime.Hooks.RunAsync(hookEvent, agentType, w =>
+                        {
+                            w.WriteBoolean("stop_hook_active", _stopHookRetries > 0);
+                            if (agentType is not null) { w.WriteString("agent_id", Id); w.WriteString("agent_type", agentType); }
+                            w.WriteString("last_assistant_message", text.Length > 20_000 ? text[..20_000] : text);
+                        }, Id, Store?.FilePath ?? "", ct).ConfigureAwait(false);
                         if (hook.Block && hook.Reason is { } feedback)
                         {
                             _stopHookRetries++;
@@ -327,6 +407,18 @@ public sealed partial class AgentSession : IAsyncDisposable
         {
             Emit(new ErrorEvent(ex.Code, ex.Message, ex.Retryable));
             RepairAfterInterrupt(addMarker: false);
+            if (Runtime.Hooks.Has(HookEvents.StopFailure))
+                try
+                {
+                    await Runtime.Hooks.RunAsync(HookEvents.StopFailure, ex.Code, w =>
+                    {
+                        w.WriteString("error", ex.Code);
+                        w.WriteString("error_details", ex.Message);
+                        w.WriteBoolean("retryable", ex.Retryable);
+                        if (AgentDefinition is { } ad) w.WriteString("agent_type", ad.QualifiedName);
+                    }, Id, Store?.FilePath ?? "", CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception) { /* output is ignored; never mask the original error */ }
             return Finish(StopReason.Error, lastText, true, ex.Message);
         }
         finally
@@ -363,6 +455,8 @@ public sealed partial class AgentSession : IAsyncDisposable
                     });
                 }
                 catch (IOException) { }
+            LastTurnEndedAt = DateTimeOffset.UtcNow;
+            _idleCompacted = false;
             Emit(new TurnCompletedEvent(reason, text, turnUsage, turnCost, (long)sw.Elapsed.TotalMilliseconds, calls, isError));
             if (!IsSubagent && Title is null && !isError && calls > 0) _ = GenerateTitleAsync();
             CheckBudget();
@@ -522,6 +616,7 @@ public sealed partial class AgentSession : IAsyncDisposable
     {
         if (Runtime.Settings.AutoCompact == false) return;
         var window = Model.Capabilities.ContextWindow;
+        if (AgentDefinition?.AutoCompactWindow is { } agentWindow && agentWindow < window) window = agentWindow;
         var reserve = Math.Min(Model.Capabilities.MaxOutputTokens, 20_000);
         var threshold = Runtime.Settings.AutoCompactThreshold ?? 0.85;
         var estimate = EstimateContextTokens();
@@ -553,6 +648,7 @@ public sealed partial class AgentSession : IAsyncDisposable
     {
         lock (_messageGate) Messages.Clear();
         Todos = [];
+        Tasks.Clear();
         LastContextTokens = 0;
         MessagesAtLastCall = 0;
         Store?.AppendClear();
@@ -583,6 +679,65 @@ public sealed partial class AgentSession : IAsyncDisposable
             MessagesAtLastCall = 0;
         }
         return (removed, restored);
+    }
+
+    /// <summary>True when a large conversation has been idle long enough that its prompt cache is about to expire:
+    /// compacting now reads the still-cached prefix cheaply, so the next message doesn't reprocess everything.
+    /// Requires explicit caching with a 1h TTL (<c>promptCacheTtl: "1h"</c>); with the 5-minute default the cache is
+    /// long gone after a real pause, so idle compaction would only add a model call.</summary>
+    public bool IdleCompactionDue(DateTimeOffset now)
+    {
+        var s = Runtime.Settings;
+        if (IsBusy || IsSubagent || _idleCompacted || LastTurnEndedAt is not { } ended) return false;
+        if (s.IdleCompaction == false || s.AutoCompact == false || s.PromptCaching == false || s.PromptCacheTtl != "1h") return false;
+        if (Model.Capabilities.Caching != CachingSupport.ExplicitBreakpoints) return false;
+        if (now - ended < TimeSpan.FromMinutes(Math.Max(1, s.IdleCompactAfterMinutes ?? 55))) return false;
+        return EstimateContextTokens() >= Math.Max(10_000, s.IdleCompactMinTokens ?? 100_000);
+    }
+
+    /// <summary>Runs idle compaction when <see cref="IdleCompactionDue"/>; returns whether it compacted.</summary>
+    public async Task<bool> CompactIfIdleAsync(CancellationToken ct)
+    {
+        if (!IdleCompactionDue(DateTimeOffset.UtcNow)) return false;
+        _idleCompacted = true;
+        await Compactor.CompactAsync(this, null, automatic: true, ct,
+            notice: "Conversation was idle — compacting it before the prompt cache expires (set \"idleCompaction\": false to turn this off)…").ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>Names the session (shown in /resume and session lists).</summary>
+    public void Rename(string title)
+    {
+        title = title.Trim();
+        if (title.Length == 0) return;
+        Title = title;
+        Store?.AppendTitle(title);
+    }
+
+    /// <summary>Answers a quick side question ("/btw") from the conversation so far without tools and without adding
+    /// anything to the history, so it can run while a turn is in progress. Usage counts toward the session.</summary>
+    public async Task<string> AskSideQuestionAsync(string question, CancellationToken ct)
+    {
+        List<Message> snapshot;
+        lock (_messageGate) snapshot = [.. Messages];
+        var request = PromptBuilder.Build(this, snapshot);
+        var messages = request.Messages.ToList();
+        var ask = "<system-reminder>This is a side question from the user. Answer it briefly from what you already know about the conversation and the codebase; you cannot use tools for this answer, and it does not interrupt the current task.</system-reminder>\n" + question;
+        if (messages.Count > 0 && messages[^1].Role == Role.User)
+            messages[^1] = new Message { Role = Role.User, Content = [.. messages[^1].Content, new TextPart(ask)], Id = messages[^1].Id };
+        else
+            messages.Add(Message.User(ask));
+        request = request with { Messages = messages, ToolChoice = ToolChoice.None, Reasoning = null };
+        var text = new StringBuilder();
+        var usage = Usage.Zero;
+        await foreach (var ev in Model.Provider.StreamAsync(request, ct).ConfigureAwait(false))
+            switch (ev)
+            {
+                case ContentBlockCompleted { Part: TextPart t }: text.Append(t.Text); break;
+                case MessageStopped { Usage: { } u }: usage = u; break;
+            }
+        RecordAuxiliaryUsage(usage, Model);
+        return text.ToString().Trim();
     }
 
     public Task CompactAsync(string? instructions, CancellationToken ct) => Compactor.CompactAsync(this, instructions, automatic: false, ct);
@@ -635,7 +790,7 @@ public sealed partial class AgentSession : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         if (!IsSubagent && Runtime.Hooks.Has(HookEvents.SessionEnd))
-            await Runtime.Hooks.RunAsync(HookEvents.SessionEnd, null, w => w.WriteString("reason", "exit"), Id, Store?.FilePath ?? "", CancellationToken.None).ConfigureAwait(false);
+            await Runtime.Hooks.RunAsync(HookEvents.SessionEnd, "exit", w => w.WriteString("reason", "exit"), Id, Store?.FilePath ?? "", CancellationToken.None).ConfigureAwait(false);
         Store?.Dispose();
     }
 
@@ -646,7 +801,7 @@ public sealed partial class AgentSession : IAsyncDisposable
     public async Task FireSessionStartAsync(string source, CancellationToken ct)
     {
         if (!Runtime.Hooks.Has(HookEvents.SessionStart)) return;
-        var hook = await Runtime.Hooks.RunAsync(HookEvents.SessionStart, null, w => w.WriteString("source", source), Id, Store?.FilePath ?? "", ct).ConfigureAwait(false);
+        var hook = await Runtime.Hooks.RunAsync(HookEvents.SessionStart, source, w => w.WriteString("source", source), Id, Store?.FilePath ?? "", ct).ConfigureAwait(false);
         foreach (var ctx in hook.AdditionalContext)
             AppendMessage(Message.User($"<system-reminder>\nSessionStart hook context:\n{ctx}\n</system-reminder>", isMeta: true));
     }

@@ -4,7 +4,7 @@
 
 | Tool | Fungsi | Baca-saja | Butuh izin (mode default) |
 |---|---|---|---|
-| `Read` | Membaca file dengan nomor baris (offset/limit), gambar, PDF, notebook | ✔ | di luar direktori kerja / file rahasia |
+| `Read` | Membaca file dengan nomor baris (offset/limit), gambar, PDF, notebook; `allow_large` membaca melewati batas 512 KB bila muat di konteks | ✔ | di luar direktori kerja / file rahasia |
 | `Write` | Membuat/menimpa file (file lama harus di-Read dulu) | | ✔ |
 | `Edit` | Penggantian string persis; `replace_all`; mempertahankan CRLF dan BOM | | ✔ |
 | `NotebookEdit` | Ganti/sisip/hapus sel Jupyter | | ✔ |
@@ -16,7 +16,9 @@
 | `BashOutput`, `KillShell` | Baca output / hentikan shell latar belakang | ✔ | |
 | `WebFetch` | Ambil URL, ubah HTML ke markdown, jawab prompt dengan model cepat | ✔ | ✔ (per domain) |
 | `WebSearch` | Pencarian web (Tavily bila ada `TAVILY_API_KEY`, fallback DuckDuckGo) | ✔ | ✔ |
-| `TodoWrite` | Mengelola daftar tugas yang terlihat | ✔ | |
+| `TodoWrite` | Mengelola daftar tugas yang terlihat (default) | ✔ | |
+| `TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet` | Daftar tugas terstruktur dengan id, pemilik dan dependensi (`addBlockedBy`); menggantikan TodoWrite dengan `"taskTools": true` | ✔ | |
+| `ToolSearch` | Memuat skema tool MCP yang ditunda sesuai kebutuhan (lihat di bawah) | ✔ | |
 | `Agent` | Menjalankan subagent dengan konteks sendiri | ✔ | |
 | `Skill` | Memuat instruksi skill | ✔ | |
 | `AskUserQuestion` | Menanyakan 1–4 pertanyaan pilihan ganda | ✔ | |
@@ -78,6 +80,12 @@ Catatan: permintaan pertama setelah server menyala menunggu (hingga 10 detik) sa
 
 Tool `Agent` menjalankan sesi anak dengan jendela konteks, system prompt, daftar tool, dan model sendiri. Progresnya tampil bertingkat di bawah pemanggilan, dan hanya laporan akhirnya yang kembali ke percakapan utama. Tipe bawaan: `general-purpose`, `Explore` (baca-saja, model cepat), `Plan` (baca-saja, model planner).
 
+## Tool yang ditunda dan ToolSearch
+
+Bila jumlah tool MCP melebihi `toolSearchThreshold` (default 40), skemanya tidak ikut dikirim: system prompt hanya mencantumkan namanya dan model memanggil `ToolSearch` (`"select:mcp__github__create_issue"` atau kata kunci seperti `"+slack send"`) untuk memuat yang dibutuhkan. Tool yang sudah dimuat dikirim mulai request berikutnya, tetap dimuat setelah resume, dan tool tertunda yang dipanggil langsung juga ikut dimuat. `0` selalu menunda, `-1` mematikannya.
+
 ## Manajemen konteks
 
 Saat percakapan mendekati ambang auto-compact (85% dari jendela konteks), DotCode meringkas riwayat menjadi pesan lanjutan yang terstruktur (permintaan, file, error, tugas tertunda, langkah berikutnya, dan daftar tugas) lalu melanjutkan. `/compact` melakukannya sesuai permintaan; `/context` menampilkan rinciannya.
+
+**Idle compaction.** Dengan prompt cache satu jam (`"promptCacheTtl": "1h"`, Anthropic / Bedrock / Vertex), percakapan 100k+ token yang menganggur 55 menit dikompaksi tepat sebelum cache kedaluwarsa, sehingga pesan berikutnya tidak memproses ulang seluruh riwayat. Atur dengan `idleCompactMinTokens` dan `idleCompactAfterMinutes`, atau matikan dengan `"idleCompaction": false`. Dengan cache default 5 menit fitur ini tidak pernah berjalan (cache sudah hilang setelah jeda sungguhan, jadi hanya menambah satu panggilan model).

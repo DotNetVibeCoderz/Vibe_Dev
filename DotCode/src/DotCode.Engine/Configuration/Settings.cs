@@ -36,9 +36,24 @@ public sealed class Settings
     public List<string>? AllowedProviders { get; set; }
     public WebSearchSettings? WebSearch { get; set; }
     public int? MaxTurns { get; set; }
+    /// <summary>Default reasoning effort for subagents when neither the Agent call nor the agent definition names one.</summary>
+    public string? SubagentEffort { get; set; }
+    /// <summary>Use the structured TaskCreate/TaskUpdate/TaskList/TaskGet tools (ids, owners, dependencies) instead of TodoWrite.</summary>
+    public bool? TaskTools { get; set; }
+    /// <summary>Compact a large conversation that sat idle before the provider's prompt cache expires (default on).</summary>
+    public bool? IdleCompaction { get; set; }
+    /// <summary>Minimum context tokens for idle compaction (default 100,000).</summary>
+    public int? IdleCompactMinTokens { get; set; }
+    /// <summary>Minutes a conversation must be idle before idle compaction (default 55, just before a 1h cache expires).</summary>
+    public int? IdleCompactAfterMinutes { get; set; }
+    /// <summary>MCP tool schemas are deferred behind ToolSearch when there are more than this many MCP tools
+    /// (default 40; 0 always defers, -1 never).</summary>
+    public int? ToolSearchThreshold { get; set; }
     public bool? RespectGitignore { get; set; }
     public List<string>? SpinnerVerbs { get; set; }
     public bool? PromptCaching { get; set; }
+    /// <summary>Prompt cache lifetime for providers with explicit breakpoints (Anthropic, Bedrock, Vertex): "5m" (default) or "1h".</summary>
+    public string? PromptCacheTtl { get; set; }
     public string? DefaultShell { get; set; }
     public bool? Telemetry { get; set; }
     /// <summary>OpenTelemetry OTLP/HTTP export (opt-in).</summary>
@@ -133,6 +148,12 @@ public sealed class PermissionSettings
     public string? DefaultMode { get; set; }
     public List<string>? AdditionalDirectories { get; set; }
     public bool? DisableBypassPermissionsMode { get; set; }
+    /// <summary>A tool call that would wait on a permission prompt is denied instead and the turn continues
+    /// (unattended runs, CI, subagents).</summary>
+    public bool? DenyInsteadOfPrompting { get; set; }
+    /// <summary>Write, Edit and NotebookEdit refuse paths outside the working directories in every permission mode,
+    /// including bypass.</summary>
+    public bool? BlockWritesOutsideWorkingDirectories { get; set; }
     /// <summary>Auto mode: a classifier model approves low-risk actions instead of prompting.</summary>
     public AutoModeSettings? AutoMode { get; set; }
 }
@@ -156,10 +177,19 @@ public sealed class HookMatcher
 
 public sealed class HookCommand
 {
+    /// <summary><c>command</c> (shell command, payload on stdin) or <c>http</c> (payload POSTed to <see cref="Url"/>).</summary>
     public string Type { get; set; } = "command";
     public string Command { get; set; } = "";
     /// <summary>Seconds (default 60).</summary>
     public int? Timeout { get; set; }
+    /// <summary>http hooks: endpoint receiving the JSON payload; the response body is read like a command's stdout.</summary>
+    public string? Url { get; set; }
+    /// <summary>http hooks: request headers; <c>$VAR</c> / <c>${VAR}</c> expand only for names in <see cref="AllowedEnvVars"/>.</summary>
+    public Dictionary<string, string>? Headers { get; set; }
+    public List<string>? AllowedEnvVars { get; set; }
+    /// <summary><c>"block"</c>: a hook that can't start, times out or fails (exit code other than 0/2, non-2xx HTTP)
+    /// blocks the action instead of letting it through. Default <c>"continue"</c>.</summary>
+    public string? OnFailure { get; set; }
 }
 
 public sealed class McpServerConfig

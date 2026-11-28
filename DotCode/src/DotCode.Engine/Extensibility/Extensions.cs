@@ -34,6 +34,10 @@ public sealed record AgentDefinition(string Name, string Description, string Sys
     public string? Color { get; init; }
     /// <summary>"worktree": run in a fresh git worktree (isolated checkout on its own branch).</summary>
     public string? Isolation { get; init; }
+    /// <summary>Reasoning effort the subagent runs at (low | medium | high | xhigh); null inherits the caller's.</summary>
+    public string? Effort { get; init; }
+    /// <summary>Context size (tokens) at which this subagent auto-compacts, when smaller than the model's window.</summary>
+    public int? AutoCompactWindow { get; init; }
     public string QualifiedName => PluginName is null ? Name : $"{PluginName}:{Name}";
 }
 
@@ -195,6 +199,8 @@ public sealed class ExtensionRegistry
                     Model = fm.Get("model"),
                     Color = fm.Get("color"),
                     Isolation = fm.Get("isolation"),
+                    Effort = fm.Get("effort"),
+                    AutoCompactWindow = int.TryParse(fm.Get("autoCompactWindow"), out var acw) && acw > 0 ? acw : null,
                 };
                 Agents[agent.QualifiedName] = agent;
             }

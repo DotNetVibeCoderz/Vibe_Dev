@@ -60,9 +60,16 @@ Perintah shell majemuk dipecah pada `&&`, `||`, `;`, `|`, dan baris baru: aturan
 - TodoWrite, AskUserQuestion, Agent, Skill: diizinkan.
 - Lainnya: bertanya.
 
+### Eksekusi tanpa pengawasan dan batas penulisan
+
+| Setting | Efek |
+|---|---|
+| `permissions.denyInsteadOfPrompting: true` | Panggilan yang biasanya menunggu dialog izin langsung ditolak dan turn tetap berjalan (CI, skrip, subagent). Hook `PermissionDenied` dijalankan. |
+| `permissions.blockWritesOutsideWorkingDirectories: true` | Write, Edit dan NotebookEdit menolak path di luar direktori kerja di **semua** mode, termasuk bypass. |
+
 ## Hook juga bisa memutuskan
 
-Hook `PreToolUse` dapat mengembalikan `{"hookSpecificOutput":{"permissionDecision":"allow|deny|ask"}}` atau keluar dengan kode 2 untuk memblokir. Lihat [Ekstensi → Hooks](ekstensi.md#hooks).
+Hook `PreToolUse` dapat mengembalikan `{"hookSpecificOutput":{"permissionDecision":"allow|deny|ask"}}` atau keluar dengan kode 2 untuk memblokir. Hook `PermissionRequest` menjawab dialog izin sendiri (`{"hookSpecificOutput":{"decision":{"behavior":"allow"}}}`), dan hook `PermissionDenied` melihat setiap penolakan. Lihat [Ekstensi → Hooks](ekstensi.md#hooks).
 
 ## Sandbox untuk perintah shell
 

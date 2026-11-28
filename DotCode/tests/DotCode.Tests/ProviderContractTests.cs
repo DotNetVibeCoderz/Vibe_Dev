@@ -33,6 +33,24 @@ public sealed class ProviderContractTests : IDisposable
     }
 
     [Fact]
+    public async Task Anthropic_writes_one_hour_cache_ttl_when_asked()
+    {
+        static (string, string)[] Minimal() =>
+        [
+            ("message_start", """{"type":"message_start","message":{"id":"m","model":"claude-sonnet-4-5","usage":{"input_tokens":1}}}"""),
+            ("message_delta", """{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}"""),
+            ("message_stop", """{"type":"message_stop"}"""),
+        ];
+        var p = ProviderFactory.Create("anthropic", new ProviderConfig { Type = "anthropic", ApiKey = "k" });
+        _handler.Respond(Sse(Minimal()));
+        await Collect(p, Request("claude-sonnet-4-5") with { PromptCacheTtl = "1h" });
+        Assert.Equal("1h", _handler.LastBody!.Value.GetProperty("system")[0].GetProperty("cache_control").GetString("ttl"));
+        _handler.Respond(Sse(Minimal()));
+        await Collect(p, Request("claude-sonnet-4-5"));
+        Assert.False(_handler.LastBody!.Value.GetProperty("system")[0].GetProperty("cache_control").TryGetProperty("ttl", out _));
+    }
+
+    [Fact]
     public async Task Anthropic_streams_text_thinking_and_tool_use()
     {
         _handler.Respond(Sse(

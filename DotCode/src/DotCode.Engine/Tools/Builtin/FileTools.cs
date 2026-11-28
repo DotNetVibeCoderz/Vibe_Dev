@@ -26,16 +26,22 @@ public sealed class ReadTool : Tool
         - Reads images (PNG, JPG, GIF, WEBP) and returns them visually; reads PDFs as documents; renders Jupyter notebooks (.ipynb) cell by cell.
         - Read several files in parallel by calling this tool multiple times in one response.
         - Reading a directory is an error: use Glob or Bash ls instead.
+        - Set allow_large to read a text file (or a line range of one) past the usual size limits in one call — only when you genuinely need all of it and the context has room; otherwise read it in parts or search it.
         """;
     public override JsonElement InputSchema { get; } = Schema("""
         {"type":"object","properties":{
           "file_path":{"type":"string","description":"Absolute path to the file"},
           "offset":{"type":"integer","description":"1-based line number to start from"},
-          "limit":{"type":"integer","description":"Number of lines to read"}},
+          "limit":{"type":"integer","description":"Number of lines to read"},
+          "allow_large":{"type":"boolean","description":"Read past the usual size limits (up to what fits in the remaining context)"}},
          "required":["file_path"]}
         """);
     public override bool IsReadOnly(JsonElement input) => true;
     public override int MaxResultChars => 200_000;
+    /// <summary>Hard ceiling for allow_large reads, whatever the context window.</summary>
+    private const long MaxLargeBytes = 16 * 1024 * 1024;
+
+    public override int MaxResultCharsFor(JsonElement input) => input.GetBool("allow_large") == true ? (int)MaxLargeBytes * 2 : MaxResultChars;
 
     public override string DisplayName(JsonElement input, AgentSession s) => $"Read({DotCodePaths.Display(Path(input, s), s.Cwd)})";
     public override PermissionTarget GetPermissionTarget(JsonElement input, AgentSession s) => new(PermissionKind.ReadFile, Path(input, s));
@@ -81,9 +87,20 @@ public sealed class ReadTool : Tool
         }
 
         var info = new FileInfo(path);
+        var large = input.GetBool("allow_large") == true;
         var offset = Math.Max(1, input.GetInt("offset") ?? 1);
-        var limit = input.GetInt("limit") ?? DefaultLimit;
-        if (info.Length > MaxBytesWithoutRange && input.GetInt("offset") is null && input.GetInt("limit") is null)
+        var limit = input.GetInt("limit") ?? (large ? int.MaxValue : DefaultLimit);
+        if (large)
+        {
+            if (info.Length > MaxLargeBytes)
+                return Task.FromResult(ToolResult.Error($"File content ({info.Length / 1024}KB) exceeds the allow_large ceiling ({MaxLargeBytes / 1024 / 1024}MB). Use offset and limit, or Grep."));
+            // Rough fit check: ~4 bytes per token, keep half of the free context for the work itself.
+            var session = ctx.Session;
+            var free = session.Model.Capabilities.ContextWindow - session.EstimateContextTokens();
+            if (input.GetInt("offset") is null && input.GetInt("limit") is null && info.Length / 4 > free / 2)
+                return Task.FromResult(ToolResult.Error($"File content (~{TextUtil.FormatTokens(info.Length / 4)} tokens) does not fit in the remaining context (~{TextUtil.FormatTokens(Math.Max(0, free))} tokens free) even with allow_large. Read it in parts with offset/limit, or Grep for what you need."));
+        }
+        else if (info.Length > MaxBytesWithoutRange && input.GetInt("offset") is null && input.GetInt("limit") is null)
             return Task.FromResult(ToolResult.Error($"File content ({info.Length / 1024}KB) exceeds maximum allowed size (512KB). Use offset and limit to read specific portions, or Grep to search for specific content."));
 
         var head = new byte[Math.Min(8000, info.Length)];

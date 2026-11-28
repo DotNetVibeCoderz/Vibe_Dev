@@ -134,6 +134,8 @@ public static class ToolExecutor
             return Complete(session, call, call.Name, ToolResult.Error($"Error: No such tool available: {call.Name}"), sw);
         }
 
+        if (tool.Name.StartsWith("mcp__", StringComparison.Ordinal)) session.LoadDeferredTools([tool.Name]);
+
         string displayName;
         try { displayName = tool.DisplayName(input, session); }
         catch (Exception) { displayName = tool.Name; }
@@ -168,6 +170,15 @@ public static class ToolExecutor
             forced = hook.PermissionDecision;
         }
 
+        // Hard limit independent of mode (bypass included): edits stay inside the working directories.
+        if (session.Runtime.Settings.Permissions?.BlockWritesOutsideWorkingDirectories == true
+            && tool.GetPermissionTarget(input, session) is { Kind: PermissionKind.EditFile, Value: { } writePath }
+            && !session.Permissions.IsInWorkingDirs(writePath))
+        {
+            (trace.Decision, trace.Reason) = ("denied", "blockWritesOutsideWorkingDirectories");
+            return await DeniedAsync(session, call, tool, input, $"Permission to write {writePath} was denied: permissions.blockWritesOutsideWorkingDirectories only allows writes inside the working directories ({string.Join(", ", session.Permissions.WorkingDirectories)}).", sw, ct).ConfigureAwait(false);
+        }
+
         // Permissions
         var check = forced == "allow" ? PermissionCheck.Allowed : session.Permissions.Evaluate(tool, input, session.Mode, session);
         if (forced == "ask" && check.Behavior == PermissionBehavior.Allow) check = check with { Behavior = PermissionBehavior.Ask };
@@ -175,7 +186,7 @@ public static class ToolExecutor
         if (check.Behavior == PermissionBehavior.Deny)
         {
             (trace.Decision, trace.Reason) = ("denied", check.MatchedRule?.ToString() ?? check.Reason);
-            return Complete(session, call, tool.Name, ToolResult.Error(check.Reason ?? $"Permission to use {tool.Name} was denied."), sw);
+            return await DeniedAsync(session, call, tool, input, check.Reason ?? $"Permission to use {tool.Name} was denied.", sw, ct).ConfigureAwait(false);
         }
 
         // Auto mode: a classifier replaces the prompt for actions it judges low-risk (explicit "ask" rules still ask).
@@ -191,9 +202,44 @@ public static class ToolExecutor
                     break;
                 case AutoDecision.Deny:
                     (trace.Decision, trace.Reason) = ("denied", "auto mode: " + verdict.Reason);
-                    return Complete(session, call, tool.Name, ToolResult.Error(
-                        $"Auto mode blocked this action: {verdict.Reason}\nChoose a safer approach that stays within the user's request, or ask the user to approve it explicitly."), sw);
+                    return await DeniedAsync(session, call, tool, input,
+                        $"Auto mode blocked this action: {verdict.Reason}\nChoose a safer approach that stays within the user's request, or ask the user to approve it explicitly.", sw, ct).ConfigureAwait(false);
             }
+        }
+
+        // PermissionRequest hooks answer the prompt on the user's behalf (allow / deny), or let it through.
+        if (check.Behavior == PermissionBehavior.Ask && hooks.Has(HookEvents.PermissionRequest))
+        {
+            var captured = input;
+            var reasonForAsk = check.Reason;
+            var hook = await hooks.RunAsync(HookEvents.PermissionRequest, tool.Name, w =>
+            {
+                w.WriteString("tool_name", tool.Name);
+                w.WritePropertyName("tool_input");
+                captured.WriteTo(w);
+                w.WriteString("permission_mode", session.Mode.ToSetting());
+                if (reasonForAsk is not null) w.WriteString("reason", reasonForAsk);
+            }, session.Id, session.Store?.FilePath ?? "", ct).ConfigureAwait(false);
+            foreach (var m in hook.SystemMessages) session.Emit(new NoticeEvent(NoticeLevel.Warning, m));
+            if (hook.StopAgent) session.StopRequested = hook.StopReason ?? "Stopped by hook";
+            if (hook.Block)
+            {
+                (trace.Decision, trace.Reason) = ("denied", "PermissionRequest hook: " + hook.Reason);
+                return await DeniedAsync(session, call, tool, input, $"Permission to use {tool.Name} was denied by a PermissionRequest hook: {hook.Reason}", sw, ct).ConfigureAwait(false);
+            }
+            if (hook.PermissionDecision == "allow")
+            {
+                check = PermissionCheck.Allowed;
+                trace.Decision = "hook";
+                if (hook.UpdatedInput is { } updated) trace.Input = input = updated;
+            }
+        }
+
+        if (check.Behavior == PermissionBehavior.Ask && session.Runtime.Settings.Permissions?.DenyInsteadOfPrompting == true)
+        {
+            (trace.Decision, trace.Reason) = ("denied", "denyInsteadOfPrompting");
+            return await DeniedAsync(session, call, tool, input,
+                $"Permission to use {tool.Name} was denied: this session does not prompt for permission (permissions.denyInsteadOfPrompting). Continue with tools and actions that are already allowed, or explain what needs approval.", sw, ct).ConfigureAwait(false);
         }
 
         if (check.Behavior == PermissionBehavior.Ask)
@@ -252,25 +298,36 @@ public static class ToolExecutor
             session.UntrustedContentThisTurn = true;
         }
 
-        // PostToolUse hooks
-        if (hooks.Has(HookEvents.PostToolUse))
+        // PostToolUse hooks (successful calls) / PostToolUseFailure hooks (tool errors)
+        var postEvent = result.IsError ? HookEvents.PostToolUseFailure : HookEvents.PostToolUse;
+        if (hooks.Has(postEvent))
         {
             var text = result.Text;
             var captured = input;
-            var hook = await hooks.RunAsync(HookEvents.PostToolUse, tool.Name, w =>
+            var failed = result.IsError;
+            var hook = await hooks.RunAsync(postEvent, tool.Name, w =>
             {
                 w.WriteString("tool_name", tool.Name);
                 w.WritePropertyName("tool_input");
                 captured.WriteTo(w);
-                w.WriteStartObject("tool_response");
-                w.WriteString("output", text.Length > 20_000 ? text[..20_000] : text);
-                w.WriteBoolean("is_error", result.IsError);
-                w.WriteEndObject();
+                w.WriteString("tool_use_id", call.Id);
+                if (failed)
+                {
+                    w.WriteString("error", text.Length > 20_000 ? text[..20_000] : text);
+                    w.WriteBoolean("is_interrupt", false);
+                }
+                else
+                {
+                    w.WriteStartObject("tool_response");
+                    w.WriteString("output", text.Length > 20_000 ? text[..20_000] : text);
+                    w.WriteBoolean("is_error", false);
+                    w.WriteEndObject();
+                }
             }, session.Id, session.Store?.FilePath ?? "", ct).ConfigureAwait(false);
             foreach (var m in hook.SystemMessages) session.Emit(new NoticeEvent(NoticeLevel.Warning, m));
             if (hook.StopAgent) session.StopRequested = hook.StopReason ?? "Stopped by hook";
             var extra = new List<string>();
-            if (hook.Block && hook.Reason is { } reason) extra.Add($"PostToolUse hook feedback:\n{reason}");
+            if (hook.Block && hook.Reason is { } reason) extra.Add($"{postEvent} hook feedback:\n{reason}");
             extra.AddRange(hook.AdditionalContext);
             if (extra.Count > 0)
                 result = new ToolResult
@@ -283,7 +340,29 @@ public static class ToolExecutor
                 };
         }
 
-        return Complete(session, call, tool.Name, Truncate(tool, result), sw);
+        return Complete(session, call, tool.Name, Truncate(tool, input, result), sw);
+    }
+
+    /// <summary>Completes a denied call and runs PermissionDenied hooks; <c>retry: true</c> from a hook tells the model
+    /// the call may be retried (e.g. after the hook fixed whatever caused the denial).</summary>
+    private static async Task<ContentPart> DeniedAsync(AgentSession session, ToolUsePart call, Tool tool, JsonElement input, string message, Stopwatch sw, CancellationToken ct)
+    {
+        var hooks = session.Runtime.Hooks;
+        if (hooks.Has(HookEvents.PermissionDenied))
+        {
+            var hook = await hooks.RunAsync(HookEvents.PermissionDenied, tool.Name, w =>
+            {
+                w.WriteString("tool_name", tool.Name);
+                w.WritePropertyName("tool_input");
+                input.WriteTo(w);
+                w.WriteString("tool_use_id", call.Id);
+                w.WriteString("reason", message);
+            }, session.Id, session.Store?.FilePath ?? "", ct).ConfigureAwait(false);
+            foreach (var m in hook.SystemMessages) session.Emit(new NoticeEvent(NoticeLevel.Warning, m));
+            if (hook.Retry) message += "\nA PermissionDenied hook reports that this call may now be retried.";
+            foreach (var extra in hook.AdditionalContext) message += "\n" + extra;
+        }
+        return Complete(session, call, tool.Name, ToolResult.Error(message), sw);
     }
 
     private static string? SafeValidate(Tool tool, JsonElement input, AgentSession session)
@@ -319,10 +398,13 @@ public static class ToolExecutor
         }
     }
 
-    private static ToolResult Truncate(Tool tool, ToolResult result)
+    private static ToolResult Truncate(Tool tool, JsonElement input, ToolResult result)
     {
         var text = result.Text;
-        if (text.Length <= tool.MaxResultChars) return result;
+        int max;
+        try { max = tool.MaxResultCharsFor(input); }
+        catch (Exception) { max = tool.MaxResultChars; }
+        if (text.Length <= max) return result;
         string? saved = null;
         try
         {
@@ -332,7 +414,7 @@ public static class ToolExecutor
             File.WriteAllText(saved, text);
         }
         catch (IOException) { }
-        var truncated = TextUtil.Truncate(text, tool.MaxResultChars) + (saved is null ? "" : $"\n\n[Full output ({text.Length:N0} chars) saved to {saved} — use Read with offset/limit or Grep to inspect it.]");
+        var truncated = TextUtil.Truncate(text, max) + (saved is null ? "" : $"\n\n[Full output ({text.Length:N0} chars) saved to {saved} — use Read with offset/limit or Grep to inspect it.]");
         return new ToolResult
         {
             Content = [new TextPart(truncated), .. result.Content.Where(c => c is not TextPart)],

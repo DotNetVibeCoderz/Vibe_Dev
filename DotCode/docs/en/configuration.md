@@ -42,7 +42,9 @@ For migration, DotCode also reads Claude Code's project `.claude/settings*.json`
     "defaultMode": "default",               // default | acceptEdits | auto | plan | bypassPermissions
     "autoMode": { "enabled": true, "model": "openai:gpt-5-mini", "guidance": "..." },
     "additionalDirectories": ["../shared-lib"],
-    "disableBypassPermissionsMode": false   // set true in managed settings to forbid bypass
+    "disableBypassPermissionsMode": false,  // set true in managed settings to forbid bypass
+    "denyInsteadOfPrompting": false,        // deny instead of waiting on a prompt (unattended runs)
+    "blockWritesOutsideWorkingDirectories": false  // hard limit for Write/Edit, even in bypass mode
   },
 
   "hooks": { "PostToolUse": [ { "matcher": "Edit|Write", "hooks": [ { "type": "command", "command": "dotnet format" } ] } ] },
@@ -73,6 +75,12 @@ For migration, DotCode also reads Claude Code's project `.claude/settings*.json`
   "autoCompact": true,
   "autoCompactThreshold": 0.85,
   "promptCaching": true,
+  "promptCacheTtl": "5m",                   // 5m | 1h (Anthropic/Bedrock/Vertex; 1h enables idle compaction)
+  "idleCompaction": true,                   // compact a 100k+ token chat idle for 55 min before a 1h cache expires
+  "idleCompactMinTokens": 100000, "idleCompactAfterMinutes": 55,
+  "taskTools": false,                       // TaskCreate/TaskUpdate/TaskList/TaskGet instead of TodoWrite
+  "toolSearchThreshold": 40,                // defer MCP tool schemas behind ToolSearch above this many (0 always, -1 never)
+  "subagentEffort": "low",                  // default effort for subagents
   "budget": { "maxUsdPerSession": 5, "action": "warn" },
   "allowedProviders": ["ollama"],            // organization policy: only these providers
   "webSearch": { "provider": "tavily", "apiKey": "${env:TAVILY_API_KEY}" },

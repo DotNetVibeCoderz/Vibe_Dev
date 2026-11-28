@@ -4,7 +4,7 @@
 
 | Tool | Purpose | Read-only | Needs permission (default mode) |
 |---|---|---|---|
-| `Read` | Read files with line numbers (offset/limit), images, PDFs, notebooks | ✔ | outside working dirs / secret-looking files |
+| `Read` | Read files with line numbers (offset/limit), images, PDFs, notebooks; `allow_large` reads past the 512 KB limit when it fits in the context | ✔ | outside working dirs / secret-looking files |
 | `Write` | Create or overwrite a file (must Read existing files first) | | ✔ |
 | `Edit` | Exact string replacement; `replace_all`; preserves CRLF and BOM | | ✔ |
 | `NotebookEdit` | Replace/insert/delete Jupyter cells | | ✔ |
@@ -16,7 +16,9 @@
 | `BashOutput`, `KillShell` | Read output of / stop background shells | ✔ | |
 | `WebFetch` | Fetch a URL, convert HTML to markdown, answer a prompt with the fast model | ✔ | ✔ (per domain) |
 | `WebSearch` | Web search (Tavily with `TAVILY_API_KEY`, DuckDuckGo fallback) | ✔ | ✔ |
-| `TodoWrite` | Maintain the visible task list | ✔ | |
+| `TodoWrite` | Maintain the visible task list (default) | ✔ | |
+| `TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet` | Structured task list with ids, owners and dependencies (`addBlockedBy`); replaces TodoWrite with `"taskTools": true` | ✔ | |
+| `ToolSearch` | Load the schemas of deferred MCP tools on demand (see below) | ✔ | |
 | `Agent` | Launch a subagent (general-purpose, Explore, Plan, custom) with its own context | ✔ | |
 | `Skill` | Load a skill's instructions | ✔ | |
 | `AskUserQuestion` | Ask 1–4 multiple-choice questions | ✔ | |
@@ -80,6 +82,12 @@ Notes: the first request after start-up waits (up to 10 s) until the server has 
 
 The `Agent` tool starts a child session with its own context window, system prompt, tool allowlist and model (role or explicit). It shares permissions, checkpoints and the UI; its progress is shown nested under the call, and only its final report returns to the main conversation. Built-in types: `general-purpose` (all tools), `Explore` (read-only, fast model), `Plan` (read-only, planner model). Define your own in `.dotcode/agents/*.md` — see [Extensions](extensions.md#subagents).
 
+## Deferred tools and ToolSearch
+
+When more MCP tools are connected than `toolSearchThreshold` (default 40), their schemas are left out of the request: the system prompt lists only their names and the model calls `ToolSearch` (`"select:mcp__github__create_issue"` or keywords such as `"+slack send"`) to load the ones it needs. Loaded tools are sent from the next request on, stay loaded after a resume, and a deferred tool that is called directly is loaded as well. `0` always defers, `-1` turns it off (for models that handle large tool lists well, or that struggle with the extra step).
+
 ## Context management
 
 DotCode tracks the tokens used by each request. When the conversation approaches the auto-compact threshold (85% of the usable window by default) it summarizes the history into a structured continuation message (requests, files, errors, pending tasks, next step, plus the todo list) and continues. `/compact [instructions]` does it on demand; `/context` shows the breakdown.
+
+**Idle compaction.** With a one-hour prompt cache (`"promptCacheTtl": "1h"`, Anthropic / Bedrock / Vertex) a conversation of 100k+ tokens that sat idle for 55 minutes is compacted just before the cache expires, so the next message doesn't reprocess the whole history. Tune it with `idleCompactMinTokens` and `idleCompactAfterMinutes`, or turn it off with `"idleCompaction": false`. With the default 5-minute cache it never runs (the cache is gone after any real pause, so it would only add a model call).

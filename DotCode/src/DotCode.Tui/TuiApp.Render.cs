@@ -44,7 +44,7 @@ internal sealed partial class App
         foreach (var p in _pending)
         {
             lines.Add("");
-            if (p.Name == "TodoWrite" && p.Completed is null) { lines.Add(_blocks.ToolHeader("Update Todos", ToolState.Running, w, _frame / 4)); continue; }
+            if (p.Name is "TodoWrite" or "TaskCreate" or "TaskUpdate" && p.Completed is null) { lines.Add(_blocks.ToolHeader("Update Todos", ToolState.Running, w, _frame / 4)); continue; }
             var state = p.Completed is null ? ToolState.Running : p.Completed.IsError ? ToolState.Error : ToolState.Success;
             lines.Add(_blocks.ToolHeader(p.DisplayName, state, w, _frame / 4));
             if (p.IsSubagent || p.Children.Count > 0)

@@ -61,9 +61,16 @@ Compound shell commands are split on `&&`, `||`, `;`, `|` and newlines: an allow
 - TodoWrite, AskUserQuestion, Agent, Skill: allowed.
 - Everything else: ask.
 
+### Unattended runs and write limits
+
+| Setting | Effect |
+|---|---|
+| `permissions.denyInsteadOfPrompting: true` | A call that would wait on a permission prompt is denied instead and the turn continues (CI, scripts, subagents). `PermissionDenied` hooks run. |
+| `permissions.blockWritesOutsideWorkingDirectories: true` | Write, Edit and NotebookEdit refuse paths outside the working directories in **every** mode, bypass included. |
+
 ## Hooks can decide too
 
-A `PreToolUse` hook can return `{"hookSpecificOutput":{"permissionDecision":"allow|deny|ask"}}` or exit with code 2 to block. See [Extensions → Hooks](extensions.md#hooks).
+A `PreToolUse` hook can return `{"hookSpecificOutput":{"permissionDecision":"allow|deny|ask"}}` or exit with code 2 to block. A `PermissionRequest` hook answers the prompt itself (`{"hookSpecificOutput":{"decision":{"behavior":"allow"}}}`), and a `PermissionDenied` hook sees every denial. See [Extensions → Hooks](extensions.md#hooks).
 
 ## Sandbox for shell commands
 

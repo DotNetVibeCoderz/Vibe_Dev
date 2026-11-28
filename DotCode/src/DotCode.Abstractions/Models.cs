@@ -46,6 +46,8 @@ public sealed record ModelRequest
     public ToolChoice ToolChoice { get; init; } = ToolChoice.Auto;
     /// <summary>Enable provider prompt caching hints (explicit breakpoints where supported).</summary>
     public bool PromptCaching { get; init; } = true;
+    /// <summary>Cache lifetime for explicit breakpoints: null/"5m" (provider default) or "1h" (longer-lived, higher write price).</summary>
+    public string? PromptCacheTtl { get; init; }
     /// <summary>Provider-specific escape hatch, merged into the request body.</summary>
     public IReadOnlyDictionary<string, JsonElement>? ProviderOptions { get; init; }
 }

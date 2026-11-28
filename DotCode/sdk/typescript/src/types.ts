@@ -26,6 +26,11 @@ export const BuiltinTool = {
   AskUserQuestion: "AskUserQuestion",
   ExitPlanMode: "ExitPlanMode",
   LSP: "LSP",
+  TaskCreate: "TaskCreate",
+  TaskUpdate: "TaskUpdate",
+  TaskList: "TaskList",
+  TaskGet: "TaskGet",
+  ToolSearch: "ToolSearch",
 } as const;
 export type BuiltinToolName = (typeof BuiltinTool)[keyof typeof BuiltinTool];
 

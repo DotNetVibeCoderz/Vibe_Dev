@@ -26,26 +26,26 @@ public static class Compactor
         Respond with the summary only, in markdown.
         """;
 
-    public static async Task CompactAsync(AgentSession session, string? customInstructions, bool automatic, CancellationToken ct)
+    public static async Task CompactAsync(AgentSession session, string? customInstructions, bool automatic, CancellationToken ct, string? notice = null)
     {
         var window = PromptBuilder.WindowMessages(session);
         if (window.Count == 0) return;
         var before = session.EstimateContextTokens();
 
         if (session.Runtime.Hooks.Has(HookEvents.PreCompact))
-            await session.Runtime.Hooks.RunAsync(HookEvents.PreCompact, null, w =>
+            await session.Runtime.Hooks.RunAsync(HookEvents.PreCompact, automatic ? "auto" : "manual", w =>
             {
                 w.WriteString("trigger", automatic ? "auto" : "manual");
                 w.WriteString("custom_instructions", customInstructions ?? "");
             }, session.Id, session.Store?.FilePath ?? "", ct).ConfigureAwait(false);
 
-        session.Emit(new NoticeEvent(NoticeLevel.Info, automatic ? "Context is almost full — compacting conversation…" : "Compacting conversation…"));
+        session.Emit(new NoticeEvent(NoticeLevel.Info, notice ?? (automatic ? "Context is almost full — compacting conversation…" : "Compacting conversation…")));
 
         var messages = PromptBuilder.RepairPairing(window);
         var prompt = Instructions + (customInstructions is { Length: > 0 } ci ? "\n\nAdditional instructions from the user:\n" + ci : "");
         messages.Add(Message.User(prompt));
         var model = session.Model;
-        var tools = session.GetTools().Select(t => t.ToSchema()).ToList();
+        var tools = session.GetRequestTools().Select(t => t.ToSchema()).ToList();
         var request = new ModelRequest
         {
             Model = model.Model,
@@ -54,6 +54,7 @@ public static class Compactor
             Tools = tools,
             ToolChoice = ToolChoice.None,
             MaxOutputTokens = Math.Min(model.Capabilities.MaxOutputTokens, 16_000),
+            PromptCacheTtl = session.Runtime.Settings.PromptCacheTtl,
         };
 
         var summary = new StringBuilder();
@@ -91,5 +92,20 @@ public static class Compactor
         session.ResetContextTracking(after);
         session.Emit(new ContextCompactedEvent(before, after, automatic));
         _ = usage;
+
+        if (session.Runtime.Hooks.Has(HookEvents.PostCompact))
+        {
+            var summaryText = summary.ToString().Trim();
+            var hook = await session.Runtime.Hooks.RunAsync(HookEvents.PostCompact, automatic ? "auto" : "manual", w =>
+            {
+                w.WriteString("trigger", automatic ? "auto" : "manual");
+                w.WriteString("compact_summary", summaryText);
+                w.WriteNumber("tokens_before", before);
+                w.WriteNumber("tokens_after", after);
+            }, session.Id, session.Store?.FilePath ?? "", ct).ConfigureAwait(false);
+            foreach (var m in hook.SystemMessages) session.Emit(new NoticeEvent(NoticeLevel.Warning, m));
+            foreach (var ctx in hook.AdditionalContext)
+                session.AppendMessage(Message.User($"<system-reminder>\nPostCompact hook context:\n{ctx}\n</system-reminder>", isMeta: true));
+        }
     }
 }

@@ -62,6 +62,10 @@ Tempelan panjang diringkas menjadi `[Pasted text #1 +42 lines]`.
 | `/help` | Bantuan dan semua perintah |
 | `/clear` | Hapus percakapan |
 | `/compact [instruksi]` | Ringkas percakapan untuk membebaskan konteks |
+| `/btw <pertanyaan>` | Pertanyaan sampingan singkat dijawab dari percakapan sejauh ini — tanpa tool, tidak masuk riwayat; bisa dipakai saat turn berjalan |
+| `/copy [N]` | Salin respons terakhir (atau ke-N dari belakang) ke clipboard (tool clipboard OS + OSC 52, jadi juga bekerja lewat SSH) |
+| `/diff` | Perubahan yang belum di-commit: `git status` dan diff stat |
+| `/rename <nama>` | Beri nama sesi (tampil di `/resume`) |
 | `/context` | Grid berwarna pemakaian konteks per kategori |
 | `/cost` | Biaya, durasi, perubahan kode, token per model |
 | `/model [provider:model]` | Pilih/atur model (semua provider terkonfigurasi) |

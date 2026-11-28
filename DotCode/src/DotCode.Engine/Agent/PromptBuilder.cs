@@ -32,7 +32,7 @@ public static class PromptBuilder
 
         # Doing tasks
         1. Understand first: search and read the relevant code before changing it. Follow the conventions, libraries and patterns already used in the project; never assume a library is available — check the project files.
-        2. For multi-step work, plan with the TodoWrite tool and keep it updated: mark a task in_progress before starting it and completed as soon as it is done. Exactly one task should be in_progress at a time.
+        2. For multi-step work, plan with the task list tool (TodoWrite, or TaskCreate/TaskUpdate when those are available) and keep it updated: mark a task in_progress before starting it and completed as soon as it is done. Exactly one task should be in_progress at a time.
         3. Implement the smallest correct change. Match the surrounding style (naming, comments, formatting). Do not add comments that merely restate the code, and do not create documentation files unless asked.
         4. Verify: run the build, tests and linters the project already uses (find the commands in README/package files — never assume). Fix failures you introduced.
         5. Report briefly what you changed and anything the user must know (failures, skipped steps, follow-ups). Report outcomes faithfully.
@@ -54,19 +54,20 @@ public static class PromptBuilder
         - Only commit when the user asks. Before committing, check `git status`, `git diff` and recent `git log` to follow the message style. Never push, force-push, rewrite history, or skip hooks unless asked. Do not use interactive flags (-i).
         """;
 
-    public static IReadOnlyList<Message> WindowMessages(AgentSession session)
+    public static IReadOnlyList<Message> WindowMessages(AgentSession session) => WindowMessages(session.Messages);
+
+    public static IReadOnlyList<Message> WindowMessages(List<Message> msgs)
     {
-        var msgs = session.Messages;
         for (var i = msgs.Count - 1; i >= 0; i--)
             if (msgs[i].IsCompactSummary) return msgs.GetRange(i, msgs.Count - i);
         return msgs;
     }
 
-    public static ModelRequest Build(AgentSession session)
+    public static ModelRequest Build(AgentSession session, List<Message>? history = null)
     {
         var model = session.Model;
-        var tools = session.GetTools();
-        var messages = RepairPairing(WindowMessages(session));
+        var tools = session.GetRequestTools();
+        var messages = RepairPairing(WindowMessages(history ?? session.Messages));
 
         // Transient reminders are attached to the last user message without being persisted.
         var reminders = new List<string>();
@@ -90,6 +91,7 @@ public static class PromptBuilder
             MaxOutputTokens = maxOut,
             Reasoning = session.Effort == ReasoningEffort.Off ? null : new ReasoningOptions(session.Effort),
             PromptCaching = session.Runtime.Settings.PromptCaching != false,
+            PromptCacheTtl = session.Runtime.Settings.PromptCacheTtl,
         };
     }
 
@@ -172,14 +174,20 @@ public static class PromptBuilder
         if (runtime.Mcp.Instructions() is { } mcp)
             env.Append("\n# MCP server instructions\n").Append(mcp);
 
+        if (toolNames.Contains("ToolSearch") && session.UnloadedDeferredToolNames() is { Count: > 0 } deferred)
+        {
+            env.Append("\n# Deferred tools\nThe following tools are available but their schemas are not loaded yet. Call ToolSearch (e.g. query \"select:<name>\" or keywords) to load them before calling them:\n");
+            foreach (var name in deferred) env.Append(name).Append('\n');
+        }
+
         if (session.AppendSystemPrompt is { Length: > 0 } append) env.Append('\n').Append(append).Append('\n');
         blocks.Add(new SystemBlock(env.ToString()));
         return blocks;
     }
 
     public static long EstimateSystemTokens(AgentSession session) =>
-        BuildSystem(session, session.GetTools().Select(t => t.Name).ToHashSet()).Sum(b => TextUtil.EstimateTokens(b.Text)) +
-        session.GetTools().Sum(t => TextUtil.EstimateTokens(t.Description) + TextUtil.EstimateTokens(t.InputSchema.GetRawText()));
+        BuildSystem(session, session.GetRequestTools().Select(t => t.Name).ToHashSet()).Sum(b => TextUtil.EstimateTokens(b.Text)) +
+        session.GetRequestTools().Sum(t => TextUtil.EstimateTokens(t.Description) + TextUtil.EstimateTokens(t.InputSchema.GetRawText()));
 
     /// <summary>Guarantees every tool_use has a following tool_result and drops orphaned results — providers reject
     /// unpaired blocks (can happen after interrupts, crashes or rewinds).</summary>

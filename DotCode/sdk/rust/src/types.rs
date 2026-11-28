@@ -99,6 +99,11 @@ pub enum BuiltinTool {
     ExitPlanMode,
     #[serde(rename = "LSP")]
     Lsp,
+    TaskCreate,
+    TaskUpdate,
+    TaskList,
+    TaskGet,
+    ToolSearch,
 }
 
 impl BuiltinTool {
@@ -123,6 +128,11 @@ impl BuiltinTool {
             BuiltinTool::AskUserQuestion => "AskUserQuestion",
             BuiltinTool::ExitPlanMode => "ExitPlanMode",
             BuiltinTool::Lsp => "LSP",
+            BuiltinTool::TaskCreate => "TaskCreate",
+            BuiltinTool::TaskUpdate => "TaskUpdate",
+            BuiltinTool::TaskList => "TaskList",
+            BuiltinTool::TaskGet => "TaskGet",
+            BuiltinTool::ToolSearch => "ToolSearch",
         }
     }
 

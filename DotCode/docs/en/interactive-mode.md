@@ -62,6 +62,10 @@ Large pastes collapse into `[Pasted text #1 +42 lines]`, like Claude Code.
 | `/help` | Help and all commands |
 | `/clear` (`/reset`, `/new`) | Clear the conversation |
 | `/compact [instructions]` | Summarize the conversation to free context |
+| `/btw <question>` | Quick side question answered from the conversation so far — no tools, nothing added to the history; works while a turn is running |
+| `/copy [N]` | Copy the last (or Nth-latest) response to the clipboard (OS clipboard tool + OSC 52, so it also works over SSH) |
+| `/diff` | Uncommitted changes: `git status` and diff stat |
+| `/rename <name>` | Name the session (shown in `/resume`) |
 | `/context` | Colored grid of context usage by category |
 | `/cost` (`/usage`) | Cost, durations, code changes and tokens per model |
 | `/model [provider:model]` | Pick or set the model (lists every configured provider) |
