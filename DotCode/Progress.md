@@ -56,7 +56,7 @@
 | Skills, commands, subagents, output styles | ✅ | |
 | Plugins & marketplaces | ✅ | |
 | MCP client (stdio, Streamable HTTP, legacy HTTP+SSE, tools/prompts/resources) | ✅ | `http` auto-falls back to SSE for 2024-11-05 servers; disconnects fail pending calls; verified against `@modelcontextprotocol/server-everything` in `sse` and `streamableHttp` modes |
-| TUI | ✅ | Vim mode (`/vim`), Ctrl+R history search, Ctrl+O transcript viewer with search, bell/OSC 9/OSC 777 notifications, EN/ID UI strings (`tui.language`), `/btw`, `/copy`, `/diff`, `/rename`; image paste ⏳ |
+| TUI | ✅ | Vim mode (`/vim`), Ctrl+R history search, Ctrl+O transcript viewer with search, bell/OSC 9/OSC 777 notifications, EN/ID UI strings (`tui.language`), `/btw`, `/copy`, `/diff`, `/rename`, `/release-notes`, clipboard image paste |
 | Headless (text/json/stream-json, stream-json input) | ✅ | |
 | JSON-RPC server (stdio, Content-Length, WebSocket + token) | ✅ | |
 | SDKs: .NET, TypeScript, Python, Go, Java, Rust | ✅ | 0.2 API redesign after the GitHub Copilot SDK conventions: `createSession` / `send` (dispatch) / `sendAndWait` / typed `on(...)` events / `defineTool` / `approveAll`. Typed tool parameters instead of hand-written JSON schemas (TS schema builder or Zod 4, Python dataclass/TypedDict/pydantic, Go struct tags, Java records + `@ToolParam`, Rust `serde` + `schemars`, C# records + source-generated `JsonTypeInfo` — NativeAOT-safe), arguments validated before handlers run; typed events, permission decisions, built-in tool names, providers (BYOK) and MCP servers. Compile-time typo checks in tests (tsc `@ts-expect-error`, mypy). Published as 0.2.0 on npm, PyPI, crates.io, the Go proxy and JitPack; .NET in 0.4.0 |
@@ -89,7 +89,9 @@ Gap analysis against the public Claude Code changelog (up to 2.1.332); plan in [
 | Subagent `effort`, `autoCompactWindow`, `subagentEffort` | ✅ | Agent tool input, agent frontmatter, setting |
 | TUI `/btw`, `/copy`, `/diff`, `/rename` | ✅ | `/btw` runs alongside a turn, no tools, not saved; `/copy` = OS clipboard tool + OSC 52 |
 | SDK built-in tool names | ✅ | Task* and ToolSearch added in all six SDKs |
-| Image paste, `/release-notes`, idle compaction in `dotcode serve` | ⏳ | Next |
+| Image paste | ✅ | `Ctrl+V` / `Alt+V` → `[Image #n]` attachments (PowerShell on Windows, pngpaste/osascript on macOS, wl-paste/xclip on Linux) |
+| `/release-notes` | ✅ | GitHub release bodies of the latest 3 versions |
+| Idle compaction in `dotcode serve` | ✅ | 30 s watcher per session; a per-session turn gate keeps it from overlapping a turn |
 | Permission prompt counter ("2 of 5") | — | Not applicable: DotCode serializes permission prompts, so they never stack |
 
 Verified: 127 xUnit tests (20 new in `ParityTests` + 1 Anthropic TTL contract test), Go/TS/Python SDK tests, Rust/Java compile, NativeAOT win-x64 publish with zero AOT/trim warnings and a mock-model smoke run.

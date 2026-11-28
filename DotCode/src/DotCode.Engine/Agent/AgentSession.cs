@@ -50,6 +50,8 @@ public sealed class FileStateCache
 public sealed partial class AgentSession : IAsyncDisposable
 {
     private readonly SemaphoreSlim _permissionGate;
+    /// <summary>One turn (or idle compaction) at a time per session.</summary>
+    private readonly SemaphoreSlim _turnGate = new(1, 1);
     private readonly Lock _messageGate = new();
     private int _stopHookRetries;
 
@@ -309,6 +311,7 @@ public sealed partial class AgentSession : IAsyncDisposable
         }
         catch (TimeoutException) { }
 
+        await _turnGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             // UserPromptSubmit hooks can block the prompt or add context.
@@ -425,6 +428,7 @@ public sealed partial class AgentSession : IAsyncDisposable
         {
             IsBusy = false;
             if (!IsSubagent) Checkpoints.CurrentTurnId = null;
+            _turnGate.Release();
         }
 
         TurnResult Finish(StopReason reason, string text, bool isError, string? error)
@@ -698,11 +702,38 @@ public sealed partial class AgentSession : IAsyncDisposable
     /// <summary>Runs idle compaction when <see cref="IdleCompactionDue"/>; returns whether it compacted.</summary>
     public async Task<bool> CompactIfIdleAsync(CancellationToken ct)
     {
-        if (!IdleCompactionDue(DateTimeOffset.UtcNow)) return false;
-        _idleCompacted = true;
-        await Compactor.CompactAsync(this, null, automatic: true, ct,
-            notice: "Conversation was idle — compacting it before the prompt cache expires (set \"idleCompaction\": false to turn this off)…").ConfigureAwait(false);
-        return true;
+        if (!IdleCompactionDue(DateTimeOffset.UtcNow) || !_turnGate.Wait(0)) return false;
+        try
+        {
+            if (!IdleCompactionDue(DateTimeOffset.UtcNow)) return false;
+            _idleCompacted = true;
+            IsBusy = true;
+            await Compactor.CompactAsync(this, null, automatic: true, ct,
+                notice: "Conversation was idle — compacting it before the prompt cache expires (set \"idleCompaction\": false to turn this off)…").ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            IsBusy = false;
+            _turnGate.Release();
+        }
+    }
+
+    /// <summary>Checks for idle compaction every 30 seconds until <paramref name="ct"/> is cancelled (hosts without a
+    /// UI tick, such as <c>dotcode serve</c>). Failures are reported as notices and never end the loop.</summary>
+    public async Task RunIdleCompactionWatcherAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+            {
+                try { await CompactIfIdleAsync(ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+                catch (Exception ex) { Emit(new NoticeEvent(NoticeLevel.Warning, $"Idle compaction failed: {ex.Message}")); }
+            }
+        }
+        catch (OperationCanceledException) { }
     }
 
     /// <summary>Names the session (shown in /resume and session lists).</summary>

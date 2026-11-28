@@ -12,6 +12,9 @@ public sealed record ReleaseAsset(string Name, string Url, long Size);
 
 public sealed record ReleaseInfo(string Tag, string Version, bool Prerelease, string HtmlUrl, IReadOnlyList<ReleaseAsset> Assets)
 {
+    /// <summary>Release notes (markdown body of the GitHub release).</summary>
+    public string Notes { get; init; } = "";
+    public DateTimeOffset? PublishedAt { get; init; }
     public ReleaseAsset? Asset(string name) => Assets.FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 }
 
@@ -28,6 +31,15 @@ public static class Releases
     /// <summary>The newest DotCode release (optionally a specific version, optionally including prereleases).</summary>
     public static async Task<ReleaseInfo?> FindAsync(string? version, bool includePrerelease, CancellationToken ct)
     {
+        var releases = await ListAsync(ct).ConfigureAwait(false);
+        if (version is { Length: > 0 })
+            return releases.FirstOrDefault(r => r.Version == version.TrimStart('v') || r.Tag == version);
+        return releases.Where(r => includePrerelease || !r.Prerelease).OrderByDescending(r => ParseVersion(r.Version)).FirstOrDefault();
+    }
+
+    /// <summary>DotCode releases, newest first (drafts excluded).</summary>
+    public static async Task<List<ReleaseInfo>> ListAsync(CancellationToken ct)
+    {
         using var req = new HttpRequestMessage(HttpMethod.Get, $"{ApiBase}/releases?per_page=50");
         req.Headers.TryAddWithoutValidation("Accept", "application/vnd.github+json");
         if (Environment.GetEnvironmentVariable("GITHUB_TOKEN") is { Length: > 0 } token) req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + token);
@@ -42,11 +54,13 @@ public static class Releases
             var assets = r.GetProp("assets") is { ValueKind: JsonValueKind.Array } arr
                 ? arr.EnumerateArray().Select(a => new ReleaseAsset(a.GetString("name") ?? "", a.GetString("browser_download_url") ?? "", a.GetProp("size")?.GetInt64() ?? 0)).ToList()
                 : [];
-            releases.Add(new ReleaseInfo(tag, tag[AppInfo.ReleaseTagPrefix.Length..], r.GetBool("prerelease") == true, r.GetString("html_url") ?? "", assets));
+            releases.Add(new ReleaseInfo(tag, tag[AppInfo.ReleaseTagPrefix.Length..], r.GetBool("prerelease") == true, r.GetString("html_url") ?? "", assets)
+            {
+                Notes = r.GetString("body") ?? "",
+                PublishedAt = DateTimeOffset.TryParse(r.GetString("published_at"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : null,
+            });
         }
-        if (version is { Length: > 0 })
-            return releases.FirstOrDefault(r => r.Version == version.TrimStart('v') || r.Tag == version);
-        return releases.Where(r => includePrerelease || !r.Prerelease).OrderByDescending(r => ParseVersion(r.Version)).FirstOrDefault();
+        return [.. releases.OrderByDescending(r => ParseVersion(r.Version))];
     }
 
     /// <summary>Numeric version (prerelease suffix ignored, "1.2.3-beta" &lt; "1.2.3").</summary>

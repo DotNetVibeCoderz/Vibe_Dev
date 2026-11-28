@@ -113,6 +113,8 @@ internal sealed class ServerSession : IAsyncDisposable
         public AgentRuntime Runtime { get; } = runtime;
         public AgentSession Session { get; } = session;
         public CancellationTokenSource? TurnCts { get; set; }
+        /// <summary>Cancelled when the session closes (stops background watchers such as idle compaction).</summary>
+        public CancellationTokenSource Life { get; } = new();
     }
 
     public ServerSession(IMessageTransport transport, RuntimeOptions defaults)
@@ -216,6 +218,7 @@ internal sealed class ServerSession : IAsyncDisposable
                 if (p.GetString("sessionId") is { } id && _sessions.TryRemove(id, out var h))
                 {
                     h.TurnCts?.Cancel();
+                    h.Life.Cancel();
                     await h.Session.DisposeAsync().ConfigureAwait(false);
                     await h.Runtime.DisposeAsync().ConfigureAwait(false);
                     // A worktree the session never changed is cleaned up; one with work in it is kept for the host.
@@ -449,7 +452,11 @@ internal sealed class ServerSession : IAsyncDisposable
             }
         }
 
-        _sessions[sessionId] = new Hosted(runtime, session);
+        var hosted = new Hosted(runtime, session);
+        _sessions[sessionId] = hosted;
+        // No UI tick here: a watcher compacts idle conversations before a 1h prompt cache expires.
+        var life = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token, hosted.Life.Token);
+        _ = session.RunIdleCompactionWatcherAsync(life.Token).ContinueWith(_ => life.Dispose(), TaskScheduler.Default);
         return DotCodeJson.Build(w => WriteSessionInfo(w, session));
 
         static string continue_() => throw new JsonRpcException(JsonRpcException.InvalidParams, "host tool requires a name");
@@ -484,6 +491,7 @@ internal sealed class ServerSession : IAsyncDisposable
         foreach (var h in _sessions.Values)
         {
             h.TurnCts?.Cancel();
+            h.Life.Cancel();
             await h.Session.DisposeAsync().ConfigureAwait(false);
             await h.Runtime.DisposeAsync().ConfigureAwait(false);
         }

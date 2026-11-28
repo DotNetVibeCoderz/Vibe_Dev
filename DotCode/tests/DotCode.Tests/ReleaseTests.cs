@@ -45,7 +45,7 @@ public sealed class ReleaseTests : IDisposable
               {"tag_name":"dotcode-v0.3.0-beta.1","prerelease":true,"draft":false,"html_url":"h3","assets":[]},
               {"tag_name":"otherapp-v9.0.0","prerelease":false,"draft":false,"html_url":"x","assets":[]},
               {"tag_name":"dotcode-java-v0.1.2","prerelease":false,"draft":false,"html_url":"j","assets":[]},
-              {"tag_name":"dotcode-v0.2.0","prerelease":false,"draft":false,"html_url":"h2","assets":[{"name":"SHA256SUMS","browser_download_url":"u","size":1}]},
+              {"tag_name":"dotcode-v0.2.0","prerelease":false,"draft":false,"html_url":"h2","body":"- Added things","published_at":"2026-10-01T10:00:00Z","assets":[{"name":"SHA256SUMS","browser_download_url":"u","size":1}]},
               {"tag_name":"dotcode-v0.1.0","prerelease":false,"draft":false,"html_url":"h1","assets":[]}
             ]
             """;
@@ -54,6 +54,9 @@ public sealed class ReleaseTests : IDisposable
         Assert.NotNull(latest.Asset("sha256sums"));
         Assert.Equal("0.3.0-beta.1", (await Releases.FindAsync(null, includePrerelease: true, CancellationToken.None))!.Version);
         Assert.Equal("h1", (await Releases.FindAsync("v0.1.0", false, CancellationToken.None))!.HtmlUrl);
+        Assert.Equal("- Added things", latest.Notes);
+        Assert.Equal(2026, latest.PublishedAt!.Value.Year);
+        Assert.Equal(["0.3.0-beta.1", "0.2.0", "0.1.0"], (await Releases.ListAsync(CancellationToken.None)).Select(r => r.Version));
     }
 
     [Theory]

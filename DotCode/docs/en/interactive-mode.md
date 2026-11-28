@@ -37,6 +37,7 @@ The working indicator cycles its glyph (`·✢✳✶✻✽`), sweeps a shimmer a
 | `Tab` | Accept completion |
 | `Ctrl+O` | Open the full-screen transcript viewer (thinking, complete tool inputs and outputs) |
 | `Ctrl+R` | Search prompt history (type to filter, `Ctrl+R` again for older matches, `Enter` to use, `Esc` to cancel) |
+| `Ctrl+V` / `Alt+V` | Attach an image from the clipboard as `[Image #n]` (use `Alt+V` where the terminal keeps `Ctrl+V` for text paste; Linux needs `wl-clipboard` or `xclip`) |
 | `Ctrl+T` | Show the todo list |
 | `Ctrl+L` | Clear the screen |
 | `Ctrl+A/E`, `Ctrl+B/F`, `Alt+B/F` | Line start/end, char/word movement |
@@ -66,6 +67,7 @@ Large pastes collapse into `[Pasted text #1 +42 lines]`, like Claude Code.
 | `/copy [N]` | Copy the last (or Nth-latest) response to the clipboard (OS clipboard tool + OSC 52, so it also works over SSH) |
 | `/diff` | Uncommitted changes: `git status` and diff stat |
 | `/rename <name>` | Name the session (shown in `/resume`) |
+| `/release-notes` | Release notes of the latest DotCode versions |
 | `/context` | Colored grid of context usage by category |
 | `/cost` (`/usage`) | Cost, durations, code changes and tokens per model |
 | `/model [provider:model]` | Pick or set the model (lists every configured provider) |

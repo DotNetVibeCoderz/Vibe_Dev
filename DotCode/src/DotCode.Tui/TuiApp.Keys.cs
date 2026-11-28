@@ -44,6 +44,8 @@ internal sealed partial class App
             return;
         }
         if (ctrl && key.Key == ConsoleKey.O) { OpenTranscript(); return; }
+        // Ctrl+V (Alt+V where the terminal keeps Ctrl+V for its own text paste): attach a clipboard image.
+        if ((ctrl && key.Key == ConsoleKey.V) || key.KeyChar == '\u0016' || (alt && key.Key == ConsoleKey.V)) { PasteImage(); return; }
 
         if (ctrl && key.Key == ConsoleKey.D && _input.IsEmpty) { _exit = true; return; }
 

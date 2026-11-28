@@ -43,6 +43,7 @@ internal sealed partial class App
         ("output-style", "Set the output style: default | explanatory | learning", false),
         ("permissions", "Manage allow & deny tool permission rules", false),
         ("plugin", "Manage plugins: list | install <src> | remove <name> | marketplace add <src>", false),
+        ("release-notes", "Show the release notes of recent DotCode versions", false),
         ("rename", "Name the current session: /rename <name>", true),
         ("resume", "Resume a conversation", false),
         ("review", "Review the current code changes", false),
@@ -528,6 +529,30 @@ internal sealed partial class App
 
             case "btw":
                 AskSideQuestion(args, raw);
+                return true;
+
+            case "release-notes":
+                Echo();
+                StartTurn(async ct =>
+                {
+                    List<ReleaseInfo> releases;
+                    try { releases = await Releases.ListAsync(ct).ConfigureAwait(false); }
+                    catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException)
+                    {
+                        Post(new ActionUiEvent(() => Commit(_blocks.Notice(NoticeLevel.Error, $"Could not fetch release notes: {ex.Message}", _screen.ContentWidth))));
+                        return (TurnResult?)null;
+                    }
+                    var md = new StringBuilder($"**DotCode {AppInfo.Version}** (installed)\n\n");
+                    foreach (var r in releases.Where(r => !r.Prerelease).Take(3))
+                    {
+                        md.Append("## ").Append(r.Version).Append(r.PublishedAt is { } at ? $" — {at:yyyy-MM-dd}" : "").Append("\n\n");
+                        md.Append(r.Notes.Trim().Length > 0 ? TextUtil.Truncate(r.Notes.Trim(), 4000) : "_(no notes)_").Append("\n\n");
+                    }
+                    if (releases.Count == 0) md.Append("_No releases found._");
+                    var text = md.ToString();
+                    Post(new ActionUiEvent(() => Commit(_blocks.Assistant(text, _screen.ContentWidth))));
+                    return (TurnResult?)null;
+                }, showSpinner: true);
                 return true;
 
             case "export":

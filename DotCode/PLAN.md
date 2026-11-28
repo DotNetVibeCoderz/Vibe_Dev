@@ -28,9 +28,9 @@
 | 3 | **Read** `allow_large` | ✅ |
 | 4 | **Task tools** `TaskCreate` / `TaskUpdate` / `TaskList` / `TaskGet` (ids, owners, `blockedBy`), opt-in; TodoWrite stays the default | ✅ |
 | 5 | **ToolSearch / deferred tools**: MCP tool schemas loaded on demand when many tools are connected | ✅ |
-| 6 | **Idle compaction**: compact a large conversation before the provider's prompt cache expires (`idleCompaction`, needs `promptCacheTtl: "1h"`) | ✅ TUI · ⏳ `dotcode serve` |
+| 6 | **Idle compaction**: compact a large conversation before the provider's prompt cache expires (`idleCompaction`, needs `promptCacheTtl: "1h"`) | ✅ |
 | 7 | **Subagents**: `effort` on the Agent tool, `autoCompactWindow` in agent frontmatter | ✅ |
-| 8 | **TUI**: `/rename`, `/copy`, `/btw`, `/diff` ✅ · image paste, `/release-notes` ⏳ | 🟡 |
+| 8 | **TUI**: `/rename`, `/copy`, `/btw`, `/diff`, `/release-notes`, image paste | ✅ |
 
 ## v0.6 — Background work & automation (closes M5)
 

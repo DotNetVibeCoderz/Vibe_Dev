@@ -91,6 +91,9 @@ internal sealed partial class App : IInteractionHandler
     private readonly StringBuilder _thinkingText = new();
     private readonly List<PendingTool> _pending = [];
     private readonly Queue<string> _queued = new();
+    /// <summary>Images pasted with Ctrl+V / Alt+V, referenced in the prompt as [Image #n].</summary>
+    private readonly Dictionary<int, ImagePart> _pastedImages = [];
+    private int _imageCounter;
     private string _tip = "";
     private bool _anyCommitted;
 
@@ -509,7 +512,36 @@ internal sealed partial class App : IInteractionHandler
         }
 
         Commit(_blocks.User(text, w));
-        StartTurn(ct => _session.RunTurnAsync(text, null, ct));
+        var images = TakePastedImages(text);
+        StartTurn(ct => _session.RunTurnAsync(text, images, ct));
+    }
+
+    /// <summary>The pasted images the prompt still references (a deleted placeholder drops its image).</summary>
+    private List<ContentPart>? TakePastedImages(string text)
+    {
+        if (_pastedImages.Count == 0) return null;
+        var used = _pastedImages.Where(kv => text.Contains($"[Image #{kv.Key}]", StringComparison.Ordinal)).OrderBy(kv => kv.Key).Select(kv => (ContentPart)kv.Value).ToList();
+        _pastedImages.Clear();
+        return used.Count > 0 ? used : null;
+    }
+
+    private void PasteImage()
+    {
+        Flash("Reading image from the clipboard…");
+        _ = Task.Run(() =>
+        {
+            var bytes = Input.ClipboardImage.TryRead(out var hint);
+            Post(new ActionUiEvent(() =>
+            {
+                if (bytes is null) { Flash(hint is null ? "No image in the clipboard" : $"No image in the clipboard ({hint})"); return; }
+                var id = ++_imageCounter;
+                _pastedImages[id] = new ImagePart(Convert.ToBase64String(bytes), "image/png");
+                _input.Insert($"[Image #{id}] ");
+                if (!_session.Model.Capabilities.Vision)
+                    Flash($"Image #{id} attached — {_session.Model.Qualified} may not support images");
+                else Flash($"Image #{id} attached ({bytes.Length / 1024.0:0.#} KB)");
+            }));
+        });
     }
 
     private void StartTurn(Func<CancellationToken, Task<TurnResult>> run) =>

@@ -35,6 +35,7 @@ Indikator kerja memutar glyph (`·✢✳✶✻✽`), menampilkan kilau pada kata
 | `Ctrl+D` | Keluar (input kosong) |
 | `↑ / ↓` | Pindah baris di input multi-baris, selain itu riwayat prompt · navigasi menu |
 | `Tab` | Terima saran |
+| `Ctrl+V` / `Alt+V` | Lampirkan gambar dari clipboard sebagai `[Image #n]` (pakai `Alt+V` bila terminal memakai `Ctrl+V` untuk paste teks; Linux butuh `wl-clipboard` atau `xclip`) |
 | `Ctrl+O` | Buka penampil transkrip layar penuh (thinking, input dan output tool lengkap) |
 | `Ctrl+R` | Cari riwayat prompt (ketik untuk menyaring, `Ctrl+R` lagi untuk hasil lebih lama, `Enter` untuk memakai, `Esc` untuk batal) |
 | `Ctrl+T` | Tampilkan daftar tugas |
@@ -66,6 +67,7 @@ Tempelan panjang diringkas menjadi `[Pasted text #1 +42 lines]`.
 | `/copy [N]` | Salin respons terakhir (atau ke-N dari belakang) ke clipboard (tool clipboard OS + OSC 52, jadi juga bekerja lewat SSH) |
 | `/diff` | Perubahan yang belum di-commit: `git status` dan diff stat |
 | `/rename <nama>` | Beri nama sesi (tampil di `/resume`) |
+| `/release-notes` | Catatan rilis versi DotCode terbaru |
 | `/context` | Grid berwarna pemakaian konteks per kategori |
 | `/cost` | Biaya, durasi, perubahan kode, token per model |
 | `/model [provider:model]` | Pilih/atur model (semua provider terkonfigurasi) |
