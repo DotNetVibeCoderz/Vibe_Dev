@@ -53,16 +53,16 @@ More hook events: `ConfigChange`, `CwdChanged`, `FileChanged`, `InstructionsLoad
 | 2 | Plugins: `engines.dotcode` version range, `dependencies`/`optionalDependencies`, `userConfig` + `dotcode plugin configure`, `dotcode plugin validate --strict` | ✅ |
 | 3 | OpenTelemetry: GenAI semantic-convention attributes and metrics, `safety_event` and `tool_decision` events (OTLP logs), cache write split (5m/1h) | ✅ |
 | 4 | `/status`, `/doctor` and `dotcode doctor`: configuration diagnostics (unreadable files, rules and hook matchers that never apply, unknown tools, unresolved models), API check, start-up warning | ✅ |
-| 5 | Workflows: saved multi-step automations | 📐 designed (below), not built |
+| 5 | Workflows: saved multi-step automations | ✅ (design below) |
 
-### Workflows — design (v0.8)
+### Workflows — design
 
 A workflow is a saved, ordered list of steps run by the engine, so it behaves the same in the TUI, `-p`, `serve` and the SDKs.
 
 - **Files.** `.dotcode/workflows/<name>.md` (project) and `~/.dotcode/workflows/` (user); plugins may ship `workflows/`. Frontmatter: `description`, `arguments` (names for `$1…`/`$ARGUMENTS`), `model`, `permission-mode`, `allowed-tools`. The body has one `## <step title>` section per step, and each section is a prompt.
-- **Step options.** These go in a fenced `yaml` block at the top of a section: `agent` (run as that subagent instead of the main session), `model`, `when` (skip unless an earlier step's output matches a regex), `retry` (n), `continue-on-error`, `save-as` (name the output; later steps use `{{steps.<name>}}`), `isolation: worktree`.
+- **Step options.** These go in a fenced `yaml` block at the top of a section: `agent` (run as that subagent instead of the main session), `model`, `when`/`unless` (regex on the previous step's output, or on `when-step`), `retry` (0–5), `continue-on-error`, `save-as` (name the output; later steps use `{{steps.<name>}}`; `{{previous}}` is the last output), `isolation: worktree` (agent steps).
 - **Run.** `WorkflowRunner` runs the steps in order in one session, one turn per step. `-p` and `serve` are non-interactive, so a step that needs permission there fails as it does in `-p`. Each step emits `workflow.step` events (`started`/`completed`/`failed`/`skipped`) on the event stream that all six SDKs consume. The final result summarizes each step.
-- **Surfaces.** The TUI gets `/workflow <name> [args]` and `/workflows`, `dotcode workflow run|list|validate` covers the command line, and `serve` gets `session.workflow` (`workflow()` in the SDKs). Workflows can also be scheduled with `/loop` and `CronCreate`, because the prompt `/workflow <name>` expands to a workflow run.
+- **Surfaces.** `/workflow <name> [args]` is expanded by `CommandExpander` and run by `AgentSession.RunExpandedAsync`, the entry point that the TUI, `-p`, `serve` and the in-process SDK all use. The SDKs therefore send it as a normal prompt; no separate RPC was needed. Also: `/workflows`, `dotcode workflow run|list|validate`, and scheduling via `/loop`/`CronCreate`.
 - **Not in scope.** Parallel branches, loops over data, and human approval gates beyond the normal permission prompts. These may come later, once real workflows show they're needed.
 
 ## Ongoing backlog (from earlier plans)

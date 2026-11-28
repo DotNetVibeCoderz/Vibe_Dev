@@ -73,7 +73,7 @@ internal sealed class InProcessSession : DotCodeSession, IInteractionHandler
                     case Attachment.Image i: images.Add(new ImagePart(i.Base64Data, i.MediaType)); break;
                 }
             var expanded = await CommandExpander.ExpandAsync(_session, prompt, _turn.Token).ConfigureAwait(false);
-            var r = await _session.RunTurnAsync(expanded.Prompt, images.Count > 0 ? images : null, _turn.Token).ConfigureAwait(false);
+            var r = await _session.RunExpandedAsync(expanded, images.Count > 0 ? images : null, _turn.Token).ConfigureAwait(false);
             return new SessionResult(r.Text, r.StopReason.ToString(), r.IsError, r.Error, r.Usage, r.CostUsd, _session.TotalCostUsd, (long)r.Duration.TotalMilliseconds, r.ModelCalls);
         }
         finally

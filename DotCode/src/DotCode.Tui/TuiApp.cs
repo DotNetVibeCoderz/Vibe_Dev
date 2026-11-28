@@ -375,6 +375,10 @@ internal sealed partial class App : IInteractionHandler
             case NoticeEvent n:
                 Commit(_blocks.Notice(n.Level, n.Text, w));
                 break;
+            case WorkflowStepEvent ws when ws.Status is not "completed":
+                Commit(_blocks.Notice(ws.Status == "failed" ? NoticeLevel.Warning : NoticeLevel.Info,
+                    $"Workflow {ws.Workflow} · step {ws.Step}/{ws.Steps} {ws.Title}: {ws.Status}{(ws.Summary is { Length: > 0 } wsum ? " — " + wsum : "")}", w));
+                break;
             case BackgroundTaskEvent bt when bt.Status is "completed" or "failed" or "stopped":
                 Commit(_blocks.Notice(bt.Status == "failed" ? NoticeLevel.Warning : NoticeLevel.Info,
                     $"{bt.TaskId} {bt.Status}: {bt.Description}{(bt.Summary is { Length: > 0 } s ? " — " + s : "")}", w));
@@ -513,7 +517,7 @@ internal sealed partial class App : IInteractionHandler
                 var expanded = await CommandExpander.ExpandAsync(_session, text, ct).ConfigureAwait(false);
                 var previous = expanded.ModelOverride is { } m ? _session.Model.Qualified : null;
                 if (expanded.ModelOverride is { } mo) { try { _session.SetModel(mo); } catch (InvalidOperationException) { } }
-                try { return (TurnResult?)await _session.RunTurnAsync(expanded.Prompt, null, ct).ConfigureAwait(false); }
+                try { return (TurnResult?)await _session.RunExpandedAsync(expanded, null, ct).ConfigureAwait(false); }
                 finally { if (previous is not null) _session.SetModel(previous); }
             }, showSpinner: true);
             return;

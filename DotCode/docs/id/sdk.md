@@ -47,6 +47,8 @@ Objek `settings` mentah tetap tersedia sebagai jalan keluar untuk pengaturan yan
 
 `send` memulai satu giliran dan langsung kembali; giliran berakhir dengan event `turn.completed` (kegagalan datang sebagai event `error`). `sendAndWait` mengembalikan hasil giliran (teks, alasan berhenti, usage, biaya). TypeScript, Python, Rust dan .NET juga menyediakan `stream(...)`, iterator atas event satu giliran.
 
+Prompt melewati ekspansi command yang sama dengan TUI: `/command-saya argumen`, `/nama-skill`, `/code-review`, dan `/workflow <nama> [argumen]` semuanya berfungsi. Workflow menjalankan semua langkahnya dalam satu `send`, memancarkan event `workflow.step` di tiap perubahan langkah, dan mengembalikan output langkah terakhir (lihat [Workflow](ekstensi.md#workflow)).
+
 Metode sesi lain: `abort`, `background` (pindahkan perintah shell yang berjalan ke latar belakang), `setModel`, `setPermissionMode`, `setReasoningEffort`, `compact`, `clear`, `getMessages`, `listTools`. Metode klien: `resumeSession` (dan fork), `listSessions`, `listModels`, `ping`, `forceStop`.
 
 ## .NET

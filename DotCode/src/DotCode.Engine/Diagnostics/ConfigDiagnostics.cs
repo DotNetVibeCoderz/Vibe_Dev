@@ -164,6 +164,10 @@ public static class ConfigDiagnostics
             foreach (var r in s.AllowedTools ?? [])
                 if (PermissionRule.Parse(r) is null) issues.Add(new(IssueLevel.Warning, "skills", $"skill \"{s.QualifiedName}\": allowed-tools entry \"{r}\" is not valid rule syntax"));
         }
+        foreach (var wf in runtime.Extensions.Workflows.Values)
+            foreach (var step in wf.Steps)
+                if (step.Agent is { } agent && !runtime.Extensions.Agents.ContainsKey(agent))
+                    issues.Add(new(IssueLevel.Error, "workflows", $"workflow \"{wf.QualifiedName}\" step \"{step.Title}\" uses unknown agent \"{agent}\""));
         foreach (var c in runtime.Extensions.Commands.Values)
             foreach (var r in c.AllowedTools ?? [])
                 if (PermissionRule.Parse(r) is null) issues.Add(new(IssueLevel.Warning, "commands", $"command \"/{c.Name}\": allowed-tools entry \"{r}\" is not valid rule syntax"));

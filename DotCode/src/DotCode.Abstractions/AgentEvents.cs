@@ -28,6 +28,7 @@ namespace DotCode.Abstractions;
 [JsonDerivedType(typeof(ModeChangedEvent), "mode.changed")]
 [JsonDerivedType(typeof(TurnCompletedEvent), "turn.completed")]
 [JsonDerivedType(typeof(BackgroundTaskEvent), "background.task")]
+[JsonDerivedType(typeof(WorkflowStepEvent), "workflow.step")]
 public abstract record AgentEvent
 {
     public string? SessionId { get; init; }
@@ -76,6 +77,8 @@ public sealed record ModeChangedEvent(string Mode) : AgentEvent;
 /// <summary>A background task (shell, agent, monitor) or scheduled job changed state, or a message from another local
 /// session arrived. Kind: shell | agent | monitor | mcp | schedule | message; Status: running | completed | failed | stopped | notified | scheduled | fired | deleted.</summary>
 public sealed record BackgroundTaskEvent(string TaskId, string Kind, string Status, string Description, string? Summary) : AgentEvent;
+/// <summary>A workflow step changed state. Status: started | retrying | completed | failed | skipped. Step is 1-based.</summary>
+public sealed record WorkflowStepEvent(string Workflow, int Step, int Steps, string Title, string Status, string? Summary) : AgentEvent;
 
 public sealed record TurnCompletedEvent(StopReason StopReason, string ResultText, Usage Usage, decimal CostUsd, long DurationMs, int NumModelCalls, bool IsError) : AgentEvent;
 

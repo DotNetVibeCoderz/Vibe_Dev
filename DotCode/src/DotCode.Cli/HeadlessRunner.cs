@@ -17,6 +17,7 @@ public static class HeadlessRunner
         var stdout = Console.Out;
         var permissionDenials = new List<string>();
 
+        string? lastShownError = null;
         session.Sink = new DelegateEventSink(e =>
         {
             if (e is ToolCompletedEvent { IsError: true } tc && tc.Output.Contains("was not granted", StringComparison.Ordinal)) permissionDenials.Add(tc.Name);
@@ -36,7 +37,7 @@ public static class HeadlessRunner
                     }
                     break;
                 case "text":
-                    if (e is ErrorEvent err) Err($"Error: {err.Message}");
+                    if (e is ErrorEvent err) { Err($"Error: {err.Message}"); lastShownError = err.Message; }
                     else if (e is RetryEvent r2) Err($"Retrying ({r2.Attempt}/{r2.MaxAttempts}) in {r2.DelaySeconds:0.#}s: {r2.Reason}");
                     break;
             }
@@ -79,7 +80,7 @@ public static class HeadlessRunner
         }
 
         var expanded = await CommandExpander.ExpandAsync(session, prompt, ct).ConfigureAwait(false);
-        var result = await session.RunTurnAsync(expanded.Prompt, null, ct).ConfigureAwait(false);
+        var result = await session.RunExpandedAsync(expanded, null, ct).ConfigureAwait(false);
         // Background shells/agents started by the turn report back before the process exits.
         result = await session.ContinueWithBackgroundAsync(result, WaitingNotice, ct).ConfigureAwait(false);
         switch (format)
@@ -89,7 +90,7 @@ public static class HeadlessRunner
                 WriteResult(stdout, session, result, permissionDenials, format);
                 break;
             default:
-                if (result.IsError && result.Text.Length == 0) Console.Error.WriteLine($"Error: {result.Error}");
+                if (result.IsError && result.Text.Length == 0) { if (result.Error != lastShownError) Console.Error.WriteLine($"Error: {result.Error}"); }
                 else WriteLine(stdout, result.Text);
                 break;
         }

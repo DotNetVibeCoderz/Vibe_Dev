@@ -150,6 +150,20 @@ class SubagentCompletedEvent:
 
 
 @dataclass(frozen=True)
+class WorkflowStepEvent:
+    """A workflow step changed state (started, retrying, completed, failed, skipped). ``step`` is 1-based."""
+    workflow: str
+    step: int
+    steps: int
+    title: str
+    status: str
+    summary: Optional[str] = None
+    session_id: Optional[str] = None
+    parent_tool_use_id: Optional[str] = None
+    type: Literal["workflow.step"] = "workflow.step"
+
+
+@dataclass(frozen=True)
 class BackgroundTaskEvent:
     """A background shell/agent/monitor or scheduled prompt changed state."""
     task_id: str
@@ -267,7 +281,7 @@ class UnknownEvent:
 SessionEvent = Union[
     UserMessageEvent, AssistantTextDeltaEvent, AssistantThinkingDeltaEvent, AssistantMessageEvent,
     ToolStartedEvent, ToolProgressEvent, ToolCompletedEvent, TodoUpdatedEvent, SubagentStartedEvent,
-    SubagentCompletedEvent, BackgroundTaskEvent, ContextCompactedEvent, UsageUpdatedEvent, ModelChangedEvent, ModelFallbackEvent,
+    SubagentCompletedEvent, BackgroundTaskEvent, WorkflowStepEvent, ContextCompactedEvent, UsageUpdatedEvent, ModelChangedEvent, ModelFallbackEvent,
     RetryEvent, NoticeEvent, ErrorEvent, ModeChangedEvent, TurnCompletedEvent, UnknownEvent,
 ]
 
@@ -302,6 +316,8 @@ def parse_event(d: Dict[str, Any]) -> SessionEvent:
     if t == "subagent.completed":
         return SubagentCompletedEvent(g("toolUseId", ""), g("agentType", ""), Usage.from_wire(g("usage")), g("durationMs", 0),
                                       g("toolUses", 0), session_id=sid, parent_tool_use_id=pid)
+    if t == "workflow.step":
+        return WorkflowStepEvent(g("workflow", ""), g("step", 0), g("steps", 0), g("title", ""), g("status", ""), g("summary"), session_id=sid, parent_tool_use_id=pid)
     if t == "background.task":
         return BackgroundTaskEvent(g("taskId", ""), g("kind", ""), g("status", ""), g("description", ""), g("summary"), session_id=sid, parent_tool_use_id=pid)
     if t == "context.compacted":

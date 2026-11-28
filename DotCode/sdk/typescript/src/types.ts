@@ -90,6 +90,7 @@ export interface SessionEventMap {
   "subagent.started": { toolUseId: string; agentType: string; description: string; model: string };
   "subagent.completed": { toolUseId: string; agentType: string; usage: Usage; durationMs: number; toolUses: number };
   "background.task": { taskId: string; kind: "shell" | "agent" | "monitor" | "mcp" | "schedule" | "message"; status: string; description: string; summary?: string | null };
+  "workflow.step": { workflow: string; step: number; steps: number; title: string; status: "started" | "retrying" | "completed" | "failed" | "skipped"; summary?: string | null };
   "context.compacted": { tokensBefore: number; tokensAfter: number; automatic: boolean };
   "usage.updated": { turnUsage: Usage; sessionUsage: Usage; sessionCostUsd: number; contextTokens: number; contextWindow: number };
   "model.changed": { model: string };

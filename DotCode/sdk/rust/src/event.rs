@@ -132,6 +132,17 @@ pub enum SessionEventData {
         #[serde(default)]
         summary: Option<String>,
     },
+    /// A workflow step changed state (started, retrying, completed, failed, skipped). `step` is 1-based.
+    #[serde(rename = "workflow.step", rename_all = "camelCase")]
+    WorkflowStep {
+        workflow: String,
+        step: i64,
+        steps: i64,
+        title: String,
+        status: String,
+        #[serde(default)]
+        summary: Option<String>,
+    },
     #[serde(rename = "context.compacted", rename_all = "camelCase")]
     ContextCompacted {
         tokens_before: i64,

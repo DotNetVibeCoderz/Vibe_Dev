@@ -36,6 +36,9 @@ public static class Commands
             case "worktree" or "worktrees":
                 return Worktree(a, cwd);
 
+            case "workflow" or "workflows":
+                return Workflow(a, cwd);
+
             case "theme":
                 if (a.Count >= 2 && a[0] == "set")
                 {
@@ -302,6 +305,44 @@ public static class Commands
         }
         Console.WriteLine();
         return sb.ToString();
+    }
+
+    /// <summary><c>dotcode workflow list | validate [name]</c> (<c>run</c> is turned into a headless run by the option parser).</summary>
+    private static int Workflow(List<string> a, string cwd)
+    {
+        var registry = ExtensionRegistry.Load(DotCodePaths.FindProjectRoot(cwd), new SettingsLoader(cwd).Load());
+        var problems = registry.Errors.Where(e => e.Contains($"{Path.DirectorySeparatorChar}workflows{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                                               || e.Contains("/workflows/", StringComparison.Ordinal)).ToList();
+        switch (a.FirstOrDefault() ?? "list")
+        {
+            case "validate":
+            {
+                var name = a.Skip(1).FirstOrDefault();
+                if (name is not null && !registry.Workflows.ContainsKey(name) && problems.Count == 0)
+                {
+                    Console.Error.WriteLine($"Unknown workflow: {name}");
+                    return 1;
+                }
+                foreach (var p in problems) Console.WriteLine($"✗ {p}");
+                foreach (var wf in registry.Workflows.Values.Where(w => name is null || w.QualifiedName == name))
+                {
+                    var warnings = wf.Steps.Where(s => s.Agent is { } ag && !registry.Agents.ContainsKey(ag)).Select(s => $"step \"{s.Title}\": unknown agent \"{s.Agent}\"").ToList();
+                    foreach (var w in warnings) Console.WriteLine($"✗ {wf.FilePath}: {w}");
+                    if (warnings.Count == 0) Console.WriteLine($"✓ {wf.QualifiedName} ({wf.Steps.Count} steps)");
+                    else problems.AddRange(warnings);
+                }
+                return problems.Count == 0 ? 0 : 1;
+            }
+            case "list":
+                if (registry.Workflows.Count == 0) Console.WriteLine("No workflows. Add .dotcode/workflows/<name>.md (one \"## Step\" section per step).");
+                foreach (var wf in registry.Workflows.Values)
+                    Console.WriteLine($"{wf.QualifiedName,-28} {wf.Steps.Count,2} steps  {wf.Description}");
+                foreach (var p in problems) Console.WriteLine($"✗ {p}");
+                return problems.Count == 0 ? 0 : 1;
+            default:
+                Console.Error.WriteLine("Usage: dotcode workflow list | validate [name] | run <name> [args]");
+                return 2;
+        }
     }
 
     private static int Config(List<string> a, string cwd)

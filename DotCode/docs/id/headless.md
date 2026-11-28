@@ -15,6 +15,8 @@ Bila turn memulai shell atau agent latar belakang (`run_in_background`), `-p` me
 
 Rate limit (429) dan overload (529) tidak mengakhiri run tanpa pengawasan: setelah retry biasa dan model fallback, `-p` dan `dotcode serve` terus menunggu (menghormati Retry-After, 5 detik–5 menit per tunggu) hingga `unattendedRetryMaxMinutes` (60). Matikan dengan `"unattendedRetry": false`.
 
+**Workflow.** `dotcode workflow run <nama> [argumen]` (atau `-p "/workflow <nama> [argumen]"`) menjalankan [workflow](ekstensi.md#workflow) tersimpan langkah demi langkah. Hasil yang dicetak adalah output langkah terakhir yang selesai, exit code 1 bila ada langkah yang gagal, dan `stream-json` menyertakan event `workflow.step`.
+
 ## Format output
 
 | Format | Output |

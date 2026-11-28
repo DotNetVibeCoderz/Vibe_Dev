@@ -28,7 +28,7 @@ public sealed class CliOptions
     {
         var o = new CliOptions();
         var positional = new List<string>();
-        var subcommands = new HashSet<string> { "serve", "mcp", "plugin", "plugins", "config", "models", "doctor", "sessions", "update", "version", "help", "theme", "audit", "worktree", "worktrees" };
+        var subcommands = new HashSet<string> { "serve", "mcp", "plugin", "plugins", "config", "models", "doctor", "sessions", "update", "version", "help", "theme", "audit", "worktree", "worktrees", "workflow", "workflows" };
         for (var i = 0; i < args.Length; i++)
         {
             var a = args[i];
@@ -100,6 +100,13 @@ public sealed class CliOptions
                     // A subcommand owns every argument after it (e.g. "mcp add --scope project ...").
                     if (!a.StartsWith('-') && positional.Count == 0 && !o.Print && subcommands.Contains(a))
                     {
+                        // "workflow run <name> [args]" is a headless run of "/workflow <name> [args]".
+                        if (a is "workflow" or "workflows" && i + 1 < args.Length && args[i + 1] == "run")
+                        {
+                            o.Print = true;
+                            o.Prompt = "/workflow " + string.Join(' ', args[(i + 2)..].Select(x => x.Any(char.IsWhiteSpace) ? $"\"{x}\"" : x));
+                            return o;
+                        }
                         o.Command = a;
                         o.CommandArgs.AddRange(args[(i + 1)..]);
                         return o;
@@ -176,5 +183,6 @@ public sealed class CliOptions
           update [--check] [--version X]           Update the DotCode binary to the latest release
           audit verify|path [file]                 Verify the hash chain of the audit log
           worktree list|remove <name>|prune         Manage DotCode git worktrees
+          workflow list|validate [name]|run <name> [args]   Saved multi-step workflows (run = headless)
         """;
 }

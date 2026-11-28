@@ -7,7 +7,14 @@ using DotCode.Engine.Util;
 
 namespace DotCode.Engine.Agent;
 
-public sealed record ExpandedPrompt(string Prompt, bool IsCommand, string? CommandName = null, string? ModelOverride = null);
+public sealed record ExpandedPrompt(string Prompt, bool IsCommand, string? CommandName = null, string? ModelOverride = null)
+{
+    /// <summary><c>/workflow NAME args</c>: run this workflow instead of a single turn.</summary>
+    public WorkflowDefinition? Workflow { get; init; }
+    public string WorkflowArgs { get; init; } = "";
+    /// <summary>The command can't run (e.g. unknown workflow); shown instead of starting a turn.</summary>
+    public string? Error { get; init; }
+}
 
 /// <summary>Expands prompt-type slash commands shared by every surface (TUI, headless, SDK): custom commands
 /// (commands/*.md), skills (/skill-name), plugin commands (/plugin:cmd) and MCP prompts (/mcp__server__prompt).
@@ -29,7 +36,7 @@ public static partial class CommandExpander
     }
 
     public static bool IsPromptCommand(AgentRuntime runtime, string name) =>
-        runtime.Extensions.Commands.ContainsKey(name) || runtime.Extensions.AllSkills.ContainsKey(name) || BuiltinPrompts.Has(name) || name.StartsWith("mcp__", StringComparison.Ordinal);
+        runtime.Extensions.Commands.ContainsKey(name) || runtime.Extensions.AllSkills.ContainsKey(name) || name == "workflow" || BuiltinPrompts.Has(name) || name.StartsWith("mcp__", StringComparison.Ordinal);
 
     public static async Task<ExpandedPrompt> ExpandAsync(AgentSession session, string input, CancellationToken ct)
     {
@@ -44,6 +51,20 @@ public static partial class CommandExpander
             if (cmd.AllowedTools is { Count: > 0 } allowed)
                 foreach (var rule in allowed) session.Permissions.AddSessionRule(rule);
             return new ExpandedPrompt(header + body, true, name, cmd.Model);
+        }
+        if (name == "workflow")
+        {
+            var space = args.IndexOfAny([' ', '\n']);
+            var wfName = space < 0 ? args : args[..space];
+            var wfArgs = space < 0 ? "" : args[(space + 1)..].Trim();
+            if (wfName.Length == 0 || !ext.Workflows.TryGetValue(wfName, out var wf))
+                return new ExpandedPrompt(input, true, name)
+                {
+                    Error = wfName.Length == 0
+                        ? $"Usage: /workflow <name> [args]. Workflows: {(ext.Workflows.Count == 0 ? "none (add .dotcode/workflows/<name>.md)" : string.Join(", ", ext.Workflows.Keys))}"
+                        : $"Unknown workflow: {wfName}. Workflows: {(ext.Workflows.Count == 0 ? "none" : string.Join(", ", ext.Workflows.Keys))}",
+                };
+            return new ExpandedPrompt(input, true, name) { Workflow = wf, WorkflowArgs = wfArgs };
         }
         if (ext.AllSkills.TryGetValue(name, out var skill))
             return new ExpandedPrompt($"<command-name>/{name}</command-name>\n\n{SkillTool.Render(skill, args)}", true, name, skill.Model);

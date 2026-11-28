@@ -16,6 +16,8 @@ When the turn started background shells or agents (`run_in_background`), `-p` wa
 
 Rate limits (429) and overload (529) don't end an unattended run: after the normal retries and fallback models, `-p` and `dotcode serve` keep waiting (Retry-After honoured, 5 s–5 min per wait) for up to `unattendedRetryMaxMinutes` (60). Turn it off with `"unattendedRetry": false`.
 
+**Workflows.** `dotcode workflow run <name> [args]` (or `-p "/workflow <name> [args]"`) runs a saved [workflow](extensions.md#workflows) step by step. The printed result is the last completed step's output, the exit code is 1 if a step failed, and `stream-json` includes `workflow.step` events.
+
 ## Output formats
 
 | Format | Output |

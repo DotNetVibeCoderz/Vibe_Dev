@@ -355,6 +355,19 @@ public sealed partial class AgentSession : IAsyncDisposable
     // ---------------- the agent loop ----------------
 
     /// <summary>Runs one user turn to completion (possibly many model calls and tool executions).</summary>
+    /// <summary>Runs what <see cref="CommandExpander.ExpandAsync"/> produced: a workflow, an error for a command that
+    /// can't run, or a single turn.</summary>
+    public async Task<TurnResult> RunExpandedAsync(ExpandedPrompt expanded, IReadOnlyList<ContentPart>? attachments = null, CancellationToken ct = default)
+    {
+        if (expanded.Error is { } error)
+        {
+            Emit(new ErrorEvent("invalid_command", error, false));
+            return new TurnResult(StopReason.Error, "", Usage.Zero, 0, TimeSpan.Zero, true, error);
+        }
+        if (expanded.Workflow is { } wf) return await WorkflowRunner.RunAsync(this, wf, expanded.WorkflowArgs, ct).ConfigureAwait(false);
+        return await RunTurnAsync(expanded.Prompt, attachments, ct).ConfigureAwait(false);
+    }
+
     public async Task<TurnResult> RunTurnAsync(string prompt, IReadOnlyList<ContentPart>? attachments = null, CancellationToken ct = default, bool isMeta = false)
     {
         var sw = Stopwatch.StartNew();

@@ -47,6 +47,8 @@ A raw `settings` object remains as an escape hatch for rare settings; everything
 
 `send` starts a turn and returns immediately; the turn ends with a `turn.completed` event (failures arrive as an `error` event). `sendAndWait` returns the turn result (text, stop reason, usage, cost). TypeScript, Python, Rust and .NET also offer `stream(...)`, an iterator over one turn's events.
 
+Prompts go through the same command expansion as the TUI: `/my-command args`, `/skill-name`, `/code-review`, and `/workflow <name> [args]` all work. A workflow runs all its steps within the one `send`, emits a `workflow.step` event per step change, and returns the last step's output (see [Workflows](extensions.md#workflows)).
+
 Other session methods: `abort`, `background` (move running shell commands to the background), `setModel`, `setPermissionMode`, `setReasoningEffort`, `compact`, `clear`, `getMessages`, `listTools`. Client methods: `resumeSession` (and fork), `listSessions`, `listModels`, `ping`, `forceStop`.
 
 ## .NET

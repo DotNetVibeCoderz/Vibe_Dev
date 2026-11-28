@@ -18,6 +18,7 @@ const (
 	EventSubagentCompleted      SessionEventType = "subagent.completed"
 	EventContextCompacted       SessionEventType = "context.compacted"
 	EventBackgroundTask         SessionEventType = "background.task"
+	EventWorkflowStep           SessionEventType = "workflow.step"
 	EventUsageUpdated           SessionEventType = "usage.updated"
 	EventModelChanged           SessionEventType = "model.changed"
 	EventModelFallback          SessionEventType = "model.fallback"
@@ -120,6 +121,16 @@ type SubagentCompletedData struct {
 	ToolUses   int    `json:"toolUses"`
 }
 
+// WorkflowStepData: a workflow step changed state (started, retrying, completed, failed, skipped). Step is 1-based.
+type WorkflowStepData struct {
+	Workflow string  `json:"workflow"`
+	Step     int     `json:"step"`
+	Steps    int     `json:"steps"`
+	Title    string  `json:"title"`
+	Status   string  `json:"status"`
+	Summary  *string `json:"summary,omitempty"`
+}
+
 // BackgroundTaskData: a background shell/agent/monitor or scheduled prompt changed state.
 type BackgroundTaskData struct {
 	TaskID      string  `json:"taskId"`
@@ -191,6 +202,7 @@ func (*SubagentStartedData) eventType() SessionEventType        { return EventSu
 func (*SubagentCompletedData) eventType() SessionEventType      { return EventSubagentCompleted }
 func (*ContextCompactedData) eventType() SessionEventType       { return EventContextCompacted }
 func (*BackgroundTaskData) eventType() SessionEventType         { return EventBackgroundTask }
+func (*WorkflowStepData) eventType() SessionEventType           { return EventWorkflowStep }
 func (*UsageUpdatedData) eventType() SessionEventType           { return EventUsageUpdated }
 func (*ModelChangedData) eventType() SessionEventType           { return EventModelChanged }
 func (*ModelFallbackData) eventType() SessionEventType          { return EventModelFallback }
@@ -227,6 +239,8 @@ func newEventData(t SessionEventType) SessionEventData {
 		return &ContextCompactedData{}
 	case EventBackgroundTask:
 		return &BackgroundTaskData{}
+	case EventWorkflowStep:
+		return &WorkflowStepData{}
 	case EventUsageUpdated:
 		return &UsageUpdatedData{}
 	case EventModelChanged:

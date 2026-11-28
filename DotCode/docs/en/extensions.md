@@ -114,6 +114,55 @@ Header values expand `$VAR` / `${VAR}` only for names listed in `allowedEnvVars`
 
 **Contract:** the hook receives JSON on stdin (`session_id`, `transcript_path`, `cwd`, `hook_event_name`, `tool_name`, `tool_input`, `tool_response`, `prompt` …). Exit `0` = success (stdout may be JSON: `{"decision":"block","reason":…}`, `{"continue":false,"stopReason":…}`, `{"systemMessage":…}`, `{"hookSpecificOutput":{"permissionDecision":"allow|deny|ask","updatedInput":{…},"additionalContext":"…"}}`); exit `2` = block with stderr as the reason; other codes = non-blocking error. Hooks run with Git Bash on Windows (cmd as fallback); `DOTCODE_PROJECT_DIR` / `CLAUDE_PROJECT_DIR` are set. Disable all hooks with `"disableAllHooks": true`.
 
+## Workflows
+
+A workflow is a saved, ordered list of steps. Each step runs as its own turn, or as a subagent call, so you can rerun the same multi-step job without retyping it. Put one Markdown file per workflow in `.dotcode/workflows/<name>.md` (project), `~/.dotcode/workflows/` (user) or a plugin's `workflows/` folder (`plugin:name`):
+
+````markdown
+---
+description: Prepare a release
+arguments: [version]            # named arguments: $version (also $1…, $ARGUMENTS)
+model: sonnet                   # optional, for the whole workflow
+permission-mode: acceptEdits    # optional: default | acceptEdits | plan
+allowed-tools: Bash(git:*)      # optional session rules while it runs
+---
+
+## Changelog
+Summarize the commits since the last tag for $version.
+
+## Notes
+```yaml
+save-as: notes                  # later steps can use {{steps.notes}}
+```
+Write release notes from: {{steps.changelog}}
+
+## Review
+```yaml
+agent: code-reviewer            # run by a subagent instead of the main session
+isolation: worktree             # optional: in its own git worktree
+retry: 1                        # retry once on failure
+continue-on-error: true
+```
+Check these notes for accuracy: {{previous}}
+
+## Fix
+```yaml
+when: "(?i)inaccurate|wrong"    # run only if the previous output matches (regex)
+```
+Fix the problems the review found.
+````
+
+Each `## Title` section is one step, and text before the first section is ignored. The options block must come first in its section. Other step options are `model`, `unless` (skip when the regex matches) and `when-step` (test a named step's output instead of the previous one). A step's key is its `save-as` value, or else its title in kebab-case (`## Check tests` → `{{steps.check-tests}}`).
+
+Run a workflow with `/workflow <name> [args]` in the TUI. In `-p`, run `dotcode -p "/workflow release 1.2.0"` or `dotcode workflow run release 1.2.0`, and put flags such as `--model` before `workflow`. Through `serve` or an SDK, send `/workflow …` as the prompt. `/workflows` and `dotcode workflow list` show what's available, and `dotcode workflow validate [name]` checks the files.
+
+- Steps run in order, in one session, so later steps also see the earlier conversation.
+- When a step fails, the workflow stops and the result is an error, unless the step has `continue-on-error`.
+- The final result is the output of the last step that completed.
+- Every state change is a `workflow.step` event (`started`, `retrying`, `completed`, `failed`, `skipped`) for the TUI and the SDKs.
+- Workflows can run on a schedule: `/loop 1h /workflow nightly-check`.
+- Broken files don't load. `/doctor` lists them, along with steps that name an unknown agent.
+
 ## Output styles
 
 `default`, `explanatory` (adds "★ Insight" notes), `learning` (asks you to write small pieces, `TODO(human)`), or custom `.dotcode/output-styles/<name>.md` (frontmatter `name`, `description`, `keep-coding-instructions`).

@@ -69,6 +69,12 @@ public sealed interface SessionEvent {
         public String type() { return "subagent.completed"; }
     }
 
+    /** A workflow step changed state (started, retrying, completed, failed, skipped); step is 1-based. */
+    record WorkflowStepEvent(String sessionId, String parentToolUseId, String workflow, int step, int steps, String title,
+                             String status, String summary) implements SessionEvent {
+        public String type() { return "workflow.step"; }
+    }
+
     /** A background shell/agent/monitor or scheduled prompt changed state. */
     record BackgroundTaskEvent(String sessionId, String parentToolUseId, String taskId, String kind, String status,
                                String description, String summary) implements SessionEvent {
@@ -156,6 +162,8 @@ public sealed interface SessionEvent {
             case "subagent.completed":
                 return new SubagentCompletedEvent(sid, pid, Wire.str(m, "toolUseId"), Wire.str(m, "agentType"), Usage.fromWire(Wire.obj(m, "usage")),
                         Wire.lng(m, "durationMs"), (int) Wire.num(m, "toolUses"));
+            case "workflow.step":
+                return new WorkflowStepEvent(sid, pid, Wire.str(m, "workflow"), (int) Wire.num(m, "step"), (int) Wire.num(m, "steps"), Wire.str(m, "title"), Wire.str(m, "status"), Wire.str(m, "summary"));
             case "background.task":
                 return new BackgroundTaskEvent(sid, pid, Wire.str(m, "taskId"), Wire.str(m, "kind"), Wire.str(m, "status"), Wire.str(m, "description"), Wire.str(m, "summary"));
             case "context.compacted":

@@ -59,6 +59,7 @@ internal sealed partial class App
         ("todos", "List current todo items", false),
         ("vim", "Toggle vim keybindings for the prompt (esc = NORMAL, i = INSERT)", false),
         ("about", "About DotCode — Gravicode Studios", false),
+        ("workflows", "List saved workflows · run one with /workflow <name> [args]", false),
     ];
 
     private IEnumerable<(string Name, string Description, bool NeedsArgs)> AllCommands()
@@ -68,6 +69,8 @@ internal sealed partial class App
             yield return (name, $"{cmd.Description} ({cmd.Scope.ToString().ToLowerInvariant()}{(cmd.PluginName is null ? "" : ":" + cmd.PluginName)})", cmd.ArgumentHint is not null);
         foreach (var (name, skill) in _runtime.Extensions.AllSkills)
             yield return (name, $"{TextUtil.FirstLine(skill.Description, 70)} (skill)", false);
+        foreach (var (name, wf) in _runtime.Extensions.Workflows)
+            yield return ($"workflow {name}", $"{TextUtil.FirstLine(wf.Description, 60)} ({wf.Steps.Count}-step workflow)", wf.Arguments is { Count: > 0 } || wf.ArgumentHint is not null);
         foreach (var s in _runtime.Mcp.Servers.Where(s => s.Client is not null))
             foreach (var p in s.Client!.Prompts)
                 yield return ($"mcp__{s.Name}__{p.Name}", $"{p.Description} (MCP)", p.Arguments.Count > 0);
@@ -355,6 +358,22 @@ internal sealed partial class App
                 agents.Add(t.Dim("Create your own in .dotcode/agents/<name>.md (frontmatter: name, description, tools, model)"));
                 Out(agents);
                 return true;
+
+            case "workflows":
+            {
+                Echo();
+                var lines = new List<string> { t.B("Workflows") };
+                if (_runtime.Extensions.Workflows.Count == 0) lines.Add(t.Dim("  No workflows. Add .dotcode/workflows/<name>.md with one \"## Step\" section per step."));
+                foreach (var (n, wf) in _runtime.Extensions.Workflows)
+                {
+                    lines.Add($"  {t.B(n)} {t.Dim($"[{wf.Scope.ToString().ToLowerInvariant()}] {wf.Steps.Count} steps")} {TextUtil.FirstLine(wf.Description, w - n.Length - 24)}");
+                    foreach (var (s, i) in wf.Steps.Select((s, i) => (s, i)))
+                        lines.Add(t.Dim($"      {i + 1}. {s.Title}{(s.Agent is { } ag ? $" (agent {ag})" : "")}"));
+                }
+                lines.Add(t.Dim("Run with /workflow <name> [args]"));
+                Out(lines);
+                return true;
+            }
 
             case "skills":
                 Echo();

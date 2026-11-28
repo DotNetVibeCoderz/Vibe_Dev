@@ -73,6 +73,7 @@ public sealed class ExtensionRegistry
         }
     }
     public Dictionary<string, CommandDefinition> Commands { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, WorkflowDefinition> Workflows { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, AgentDefinition> Agents { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, OutputStyleDefinition> OutputStyles { get; } = new(StringComparer.OrdinalIgnoreCase);
     public List<PluginInfo> Plugins { get; } = [];
@@ -116,6 +117,7 @@ public sealed class ExtensionRegistry
         LoadCommands(Path.Combine(dir, "commands"), scope, pluginName);
         LoadAgents(Path.Combine(dir, "agents"), scope, pluginName);
         LoadOutputStyles(Path.Combine(dir, "output-styles"), scope);
+        LoadWorkflows(Path.Combine(dir, "workflows"), scope, pluginName);
     }
 
     private void LoadPlugin(PluginInfo plugin)
@@ -190,6 +192,21 @@ public sealed class ExtensionRegistry
                     Model = fm.Get("model"),
                 };
                 Skills[skill.QualifiedName] = skill;
+            }
+            catch (IOException ex) { Errors.Add($"{file}: {ex.Message}"); }
+        }
+    }
+
+    private void LoadWorkflows(string dir, ExtensionScope scope, string? plugin)
+    {
+        if (!Directory.Exists(dir)) return;
+        foreach (var file in Directory.EnumerateFiles(dir, "*.md"))
+        {
+            try
+            {
+                var (wf, errors) = Extensibility.Workflows.Parse(File.ReadAllText(file), Path.GetFileNameWithoutExtension(file), file, scope, plugin);
+                foreach (var e in errors) Errors.Add($"{file}: {e}");
+                if (wf is not null) Workflows[wf.QualifiedName] = wf;
             }
             catch (IOException ex) { Errors.Add($"{file}: {ex.Message}"); }
         }
@@ -274,7 +291,7 @@ public sealed class ExtensionRegistry
         return result;
     }
 
-    private static List<string> SplitArgs(string args)
+    internal static List<string> SplitArgs(string args)
     {
         var list = new List<string>();
         var sb = new System.Text.StringBuilder();

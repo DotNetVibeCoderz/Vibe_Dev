@@ -187,7 +187,7 @@ internal sealed class ServerSession : IAsyncDisposable
                     }
                 h.TurnCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 var expanded = await CommandExpander.ExpandAsync(h.Session, prompt, h.TurnCts.Token).ConfigureAwait(false);
-                var result = await h.Session.RunTurnAsync(expanded.Prompt, attachments, h.TurnCts.Token).ConfigureAwait(false);
+                var result = await h.Session.RunExpandedAsync(expanded, attachments, h.TurnCts.Token).ConfigureAwait(false);
                 h.TurnCts.Dispose();
                 h.TurnCts = null;
                 if (h.Session.HasInbox) _ = RunInboxIfIdleAsync(h); // notifications that arrived after its last model call

@@ -110,6 +110,55 @@ Nilai header hanya mengekspansi `$VAR` / `${VAR}` untuk nama di `allowedEnvVars`
 
 **Kontrak:** hook menerima JSON di stdin (`session_id`, `cwd`, `hook_event_name`, `tool_name`, `tool_input`, `tool_response`, `prompt` …). Keluar `0` = sukses (stdout boleh JSON keputusan), keluar `2` = blokir dengan stderr sebagai alasan, kode lain = error non-blokir. Di Windows hook dijalankan dengan Git Bash.
 
+## Workflow
+
+Workflow adalah daftar langkah berurutan yang disimpan. Tiap langkah berjalan sebagai turn tersendiri, atau sebagai pemanggilan subagent, sehingga pekerjaan multi-langkah yang sama bisa dijalankan ulang tanpa diketik ulang. Simpan satu file Markdown per workflow di `.dotcode/workflows/<nama>.md` (proyek), `~/.dotcode/workflows/` (pengguna), atau folder `workflows/` milik plugin (`plugin:nama`):
+
+````markdown
+---
+description: Siapkan rilis
+arguments: [version]            # argumen bernama: $version (juga $1…, $ARGUMENTS)
+model: sonnet                   # opsional, untuk seluruh workflow
+permission-mode: acceptEdits    # opsional: default | acceptEdits | plan
+allowed-tools: Bash(git:*)      # opsional, aturan sesi selama berjalan
+---
+
+## Changelog
+Ringkas commit sejak tag terakhir untuk $version.
+
+## Notes
+```yaml
+save-as: notes                  # langkah berikutnya dapat memakai {{steps.notes}}
+```
+Tulis catatan rilis dari: {{steps.changelog}}
+
+## Review
+```yaml
+agent: code-reviewer            # dijalankan subagent, bukan sesi utama
+isolation: worktree             # opsional: di git worktree tersendiri
+retry: 1                        # ulangi sekali bila gagal
+continue-on-error: true
+```
+Periksa akurasi catatan ini: {{previous}}
+
+## Fix
+```yaml
+when: "(?i)tidak akurat|salah"  # jalan hanya bila output sebelumnya cocok (regex)
+```
+Perbaiki masalah yang ditemukan review.
+````
+
+Tiap bagian `## Judul` adalah satu langkah, dan teks sebelum bagian pertama diabaikan. Blok opsi harus berada paling atas di bagiannya. Opsi langkah lainnya adalah `model`, `unless` (lewati bila regex cocok), dan `when-step` (uji output langkah bernama, bukan langkah sebelumnya). Kunci langkah adalah nilai `save-as`, atau bila tidak ada, judulnya dalam kebab-case (`## Check tests` → `{{steps.check-tests}}`).
+
+Jalankan workflow dengan `/workflow <nama> [argumen]` di TUI. Di `-p`, jalankan `dotcode -p "/workflow release 1.2.0"` atau `dotcode workflow run release 1.2.0`, dan letakkan flag seperti `--model` sebelum `workflow`. Lewat `serve` atau SDK, kirim `/workflow …` sebagai prompt. `/workflows` dan `dotcode workflow list` menampilkan workflow yang tersedia, dan `dotcode workflow validate [nama]` memeriksa file-filenya.
+
+- Langkah berjalan berurutan dalam satu sesi, sehingga langkah berikutnya juga melihat percakapan sebelumnya.
+- Bila sebuah langkah gagal, workflow berhenti dan hasilnya error, kecuali langkah itu memakai `continue-on-error`.
+- Hasil akhir adalah output langkah terakhir yang selesai.
+- Setiap perubahan status menjadi event `workflow.step` (`started`, `retrying`, `completed`, `failed`, `skipped`) untuk TUI dan SDK.
+- Workflow dapat dijadwalkan: `/loop 1h /workflow nightly-check`.
+- File yang rusak tidak dimuat. `/doctor` menampilkannya, beserta langkah yang menyebut agent tak dikenal.
+
 ## Output style
 
 `default`, `explanatory` (menambah catatan "★ Insight"), `learning` (meminta Anda menulis bagian kecil kode, `TODO(human)`), atau kustom `.dotcode/output-styles/<nama>.md`.

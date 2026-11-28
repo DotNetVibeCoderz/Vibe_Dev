@@ -87,6 +87,7 @@ Tempelan panjang diringkas menjadi `[Pasted text #1 +42 lines]`.
 | `/agents`, `/skills`, `/hooks` | Daftar subagent, skill, hook |
 | `/plugin` | Daftar/pasang/hapus plugin dan marketplace |
 | `/todos`, `/bashes` | Daftar tugas; shell latar belakang |
+| `/workflow <nama> [argumen]`, `/workflows` | Jalankan workflow tersimpan; daftar workflow dan langkahnya ([Workflow](ekstensi.md#workflow)) |
 | `/tasks` | Shell, agent, monitor latar belakang dan prompt terjadwal (`/tasks stop <id>`) |
 | `/loop [interval] <prompt>` | Ulangi prompt setiap interval (`5m`, `1h`), atau atur jeda sendiri tanpa interval; `/loop stop` mengakhirinya — lihat [Pekerjaan latar belakang](tools.md#pekerjaan-latar-belakang-dan-notifikasi) |
 | `/review`, `/security-review` | Review perubahan kode |
