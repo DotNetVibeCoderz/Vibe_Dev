@@ -4,7 +4,7 @@
 
 > 🇮🇩 Rencana ini mengikuti fase M0–M7 dari dokumen desain. Status tiap butir dilacak di [Progress.md](Progress.md). Paket kerja v0.5–v0.7 di bawah disusun dari perbandingan dengan changelog publik Claude Code (hingga 2.1.332); fitur yang hanya relevan untuk layanan Anthropic (claude.ai login, apps gateway, self-hosted runner, Cowork, Design) sengaja tidak diambil.
 
-*Last updated: 2026-11-28 · current release: v0.4.0*
+*Last updated: 2026-11-28 · current release: v0.8.0*
 
 ## Milestones
 

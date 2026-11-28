@@ -1,6 +1,6 @@
 # DotCode — Progress / Progres
 
-*Last updated: 2026-11-28 · v0.4.0 released, v0.5–v0.8 done (unreleased)* — Legend: ✅ done · 🟡 partial · ⏳ planned
+*Last updated: 2026-11-28 · v0.8.0 released (includes v0.5–v0.8)* — Legend: ✅ done · 🟡 partial · ⏳ planned
 
 > 🇮🇩 Dokumen ini melacak progres implementasi terhadap requirement ([requirements.md](requirements.md)) dan desain ([solution-design.md](solution-design.md)). Rencana ke depan ada di [PLAN.md](PLAN.md).
 
