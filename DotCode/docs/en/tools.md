@@ -94,6 +94,7 @@ Work that outlives the tool call reports back on its own, so the model doesn't h
 |---|---|---|
 | `Bash`/`PowerShell` with `run_in_background` | `bash_N` | the command exits (status, exit code, last 20 output lines) |
 | `Agent` with `run_in_background` | `agent_N` | the agent finishes (its full report) |
+| MCP tools with task support | `mcp_N` | the server task finishes (its result) — see [MCP tasks](extensions.md#mcp-servers) |
 | `Monitor` | `monitor_N` | each batch of new output lines (flushed every second, at most 60 lines per event and 30 events per minute), and when the command exits; `timeout_ms` stops it |
 
 Notifications reach the model as `<task-notification>` blocks: with the next model call if a turn is running, otherwise the session starts a turn for them. In the TUI that happens when the prompt is idle and empty. `dotcode -p` waits for background shells and agents (not monitors) before it prints the result, with a `Waiting for N background tasks…` line on stderr. `dotcode serve` runs the turn right away and streams it as usual. Stopped tasks (`TaskStop`, `/tasks stop <id>`, `KillShell`) don't notify. Every state change is also a `background.task` event for the SDKs.

@@ -92,6 +92,7 @@ Pekerjaan yang terus berjalan setelah pemanggilan tool selesai akan melapor send
 |---|---|---|
 | `Bash`/`PowerShell` dengan `run_in_background` | `bash_N` | perintah selesai (status, exit code, 20 baris output terakhir) |
 | `Agent` dengan `run_in_background` | `agent_N` | agent selesai (laporan lengkapnya) |
+| Tool MCP dengan dukungan task | `mcp_N` | task server selesai (hasilnya) — lihat [task MCP](ekstensi.md#server-mcp) |
 | `Monitor` | `monitor_N` | setiap kumpulan baris output baru (dikirim tiap detik, paling banyak 60 baris per event dan 30 event per menit), dan saat perintah selesai; `timeout_ms` menghentikannya |
 
 Notifikasi sampai ke model sebagai blok `<task-notification>`: bersama pemanggilan model berikutnya bila sebuah turn sedang berjalan, atau sesi memulai turn baru untuknya. Di TUI hal itu terjadi saat prompt diam dan kosong. `dotcode -p` menunggu shell dan agent latar belakang (bukan monitor) sebelum mencetak hasil, dengan baris `Waiting for N background tasks…` di stderr. `dotcode serve` langsung menjalankan turn itu dan mengalirkannya seperti biasa. Task yang dihentikan (`TaskStop`, `/tasks stop <id>`, `KillShell`) tidak memberi notifikasi. Setiap perubahan status juga menjadi event `background.task` untuk SDK.

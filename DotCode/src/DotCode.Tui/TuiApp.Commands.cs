@@ -66,7 +66,7 @@ internal sealed partial class App
         foreach (var b in Builtins) yield return b;
         foreach (var (name, cmd) in _runtime.Extensions.Commands)
             yield return (name, $"{cmd.Description} ({cmd.Scope.ToString().ToLowerInvariant()}{(cmd.PluginName is null ? "" : ":" + cmd.PluginName)})", cmd.ArgumentHint is not null);
-        foreach (var (name, skill) in _runtime.Extensions.Skills)
+        foreach (var (name, skill) in _runtime.Extensions.AllSkills)
             yield return (name, $"{TextUtil.FirstLine(skill.Description, 70)} (skill)", false);
         foreach (var s in _runtime.Mcp.Servers.Where(s => s.Client is not null))
             foreach (var p in s.Client!.Prompts)
@@ -181,6 +181,8 @@ internal sealed partial class App
                     t.B("MCP servers: ") + $"{mcpOk} connected, {_runtime.Mcp.Servers.Count - mcpOk} other",
                     t.B("Setting sources: ") + string.Join(", ", _runtime.Loader.Sources.Where(s => s.Exists).Select(s => s.Scope.ToString().ToLowerInvariant()).Distinct()),
                     t.B("Tools: ") + string.Join(", ", _session.GetTools().Select(x => x.Name).Take(40)),
+                    t.B("Background: ") + $"{_runtime.Background.RunningCount} running task(s), {_session.Scheduler.Jobs.Count} scheduled",
+                    t.B("Config issues: ") + (Engine.Diagnostics.ConfigDiagnostics.Check(_runtime) is { Count: > 0 } ci ? t.C($"{ci.Count} (run /doctor)", t.Warning) : "none"),
                 ]);
                 return true;
 
@@ -303,12 +305,24 @@ internal sealed partial class App
             case "mcp":
                 Echo();
                 var sub = args.Split(' ', 2);
+                if (sub[0] == "reconnect" && sub.Length > 1 && sub[1].Trim() == "all")
+                {
+                    StartTurn(async ct =>
+                    {
+                        await _runtime.Mcp.ReconnectAllAsync(_runtime.Cwd, ct).ConfigureAwait(false);
+                        await _runtime.RefreshMcpSkillsAsync(ct).ConfigureAwait(false);
+                        foreach (var s in _runtime.Mcp.Servers.Where(s => s.Status != McpServerStatus.Disabled))
+                            _session.Emit(new NoticeEvent(s.Status == McpServerStatus.Connected ? NoticeLevel.Info : NoticeLevel.Warning, $"MCP server {s.Name}: {s.Status}{(s.Error is { } e ? " — " + e : "")}"));
+                        return (TurnResult?)null;
+                    }, showSpinner: true);
+                    return true;
+                }
                 if (sub[0] == "reconnect" && sub.Length > 1 && _runtime.Mcp.Servers.FirstOrDefault(s => s.Name == sub[1]) is { } server)
                 {
                     StartTurn(async ct =>
                     {
-                        if (server.Client is not null) await server.Client.DisposeAsync().ConfigureAwait(false);
-                        await _runtime.Mcp.ConnectAsync(server, _runtime.Cwd, ct).ConfigureAwait(false);
+                        await _runtime.Mcp.ReconnectAsync(server, _runtime.Cwd, ct).ConfigureAwait(false);
+                        await _runtime.RefreshMcpSkillsAsync(ct).ConfigureAwait(false);
                         _session.Emit(new NoticeEvent(NoticeLevel.Info, $"MCP server {server.Name}: {server.Status}{(server.Error is { } e ? " — " + e : "")}"));
                         return (TurnResult?)null;
                     }, showSpinner: true);
@@ -329,7 +343,7 @@ internal sealed partial class App
                     if (_verbose && s.Client is not null)
                         foreach (var tool in s.Client.Tools) mcp.Add(t.Dim($"      • {tool.Name}: {TextUtil.FirstLine(tool.Description, w - 20)}"));
                 }
-                mcp.Add(t.Dim("/mcp reconnect <name> · ctrl+o then /mcp to list tools"));
+                mcp.Add(t.Dim("/mcp reconnect <name|all> · ctrl+o then /mcp to list tools"));
                 Out(mcp);
                 return true;
 
@@ -345,8 +359,8 @@ internal sealed partial class App
             case "skills":
                 Echo();
                 var skills = new List<string> { t.B("Skills") };
-                if (_runtime.Extensions.Skills.Count == 0) skills.Add(t.Dim("  No skills installed. Add folders with SKILL.md to .dotcode/skills/ or ~/.dotcode/skills/"));
-                foreach (var (n, s) in _runtime.Extensions.Skills)
+                if (_runtime.Extensions.AllSkills.Count == 0) skills.Add(t.Dim("  No skills installed. Add folders with SKILL.md to .dotcode/skills/ or ~/.dotcode/skills/"));
+                foreach (var (n, s) in _runtime.Extensions.AllSkills)
                     skills.Add($"  {t.B(n)} {t.Dim($"[{s.Scope.ToString().ToLowerInvariant()}]")} {TextUtil.FirstLine(s.Description, w - n.Length - 20)}");
                 Out(skills);
                 return true;
@@ -587,8 +601,11 @@ internal sealed partial class App
                     $"PowerShell: {ProcessRunner.PowerShellPath}",
                     $"ripgrep: {ProcessRunner.FindOnPath("rg") ?? t.Dim("not found (managed search)")}",
                     $"Terminal: {_screen.Width}x{_screen.Height}, colors: {Ansi.Depth}",
-                    $"Settings errors: {(_runtime.Loader.Errors.Count == 0 ? t.C("none", t.Success) : string.Join("; ", _runtime.Loader.Errors))}",
                 ]);
+                var issues = Engine.Diagnostics.ConfigDiagnostics.Check(_runtime);
+                Out(issues.Count == 0 ? [t.C("✓ No configuration issues found", t.Success)]
+                    : [.. issues.Select(i => (i.Level == Engine.Diagnostics.IssueLevel.Error ? t.C("✗ ", t.Error) : t.C("! ", t.Warning)) + t.Dim($"[{i.Area}] ") + i.Message),
+                       t.Dim("`dotcode doctor` in a shell also checks API connectivity.")]);
                 return true;
         }
         return false;

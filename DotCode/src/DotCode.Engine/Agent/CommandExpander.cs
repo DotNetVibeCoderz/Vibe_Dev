@@ -29,7 +29,7 @@ public static partial class CommandExpander
     }
 
     public static bool IsPromptCommand(AgentRuntime runtime, string name) =>
-        runtime.Extensions.Commands.ContainsKey(name) || runtime.Extensions.Skills.ContainsKey(name) || BuiltinPrompts.Has(name) || name.StartsWith("mcp__", StringComparison.Ordinal);
+        runtime.Extensions.Commands.ContainsKey(name) || runtime.Extensions.AllSkills.ContainsKey(name) || BuiltinPrompts.Has(name) || name.StartsWith("mcp__", StringComparison.Ordinal);
 
     public static async Task<ExpandedPrompt> ExpandAsync(AgentSession session, string input, CancellationToken ct)
     {
@@ -45,7 +45,7 @@ public static partial class CommandExpander
                 foreach (var rule in allowed) session.Permissions.AddSessionRule(rule);
             return new ExpandedPrompt(header + body, true, name, cmd.Model);
         }
-        if (ext.Skills.TryGetValue(name, out var skill))
+        if (ext.AllSkills.TryGetValue(name, out var skill))
             return new ExpandedPrompt($"<command-name>/{name}</command-name>\n\n{SkillTool.Render(skill, args)}", true, name, skill.Model);
         if (BuiltinPrompts.Render(name, args) is { } builtin)
             return new ExpandedPrompt($"<command-name>/{name}</command-name>\n<command-args>{args}</command-args>\n\n{builtin}", true, name);

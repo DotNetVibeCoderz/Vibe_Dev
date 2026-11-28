@@ -76,8 +76,16 @@ public static class PluginManager
         return result;
     }
 
-    /// <summary>Installs from a local directory, a git URL, or <c>name@marketplace</c>.</summary>
-    public static PluginInfo Install(string source, string cwd)
+    public static bool IsInstalled(string nameOrId)
+    {
+        var name = nameOrId.Split('@')[0];
+        return ListInstalled().Any(p => p.Name == name);
+    }
+
+    /// <summary>Installs from a local directory, a git URL, or <c>name@marketplace</c>. Checks <c>engines.dotcode</c>
+    /// (unless <paramref name="force"/>) and installs missing <c>dependencies</c> from the same marketplace; notes about
+    /// optional dependencies and options to configure go to <paramref name="notes"/>.</summary>
+    public static PluginInfo Install(string source, string cwd, bool force = false, List<string>? notes = null, int depth = 0)
     {
         string? marketplace = null;
         string sourceDir;
@@ -100,6 +108,21 @@ public static class PluginManager
 
         var manifest = ReadManifest(sourceDir) ?? throw new InvalidOperationException($"No .dotcode-plugin/plugin.json or .claude-plugin/plugin.json in {sourceDir}");
         var name = manifest.Name ?? Path.GetFileName(sourceDir.TrimEnd(Path.DirectorySeparatorChar));
+        if (!force && manifest.Engines?.GetValueOrDefault("dotcode") is { } range && !VersionRange.Satisfies(AppInfo.Version, range))
+            throw new InvalidOperationException($"{name} needs DotCode {range} (this is {AppInfo.Version}); update DotCode or pass --force");
+        foreach (var dep in manifest.Dependencies ?? [])
+        {
+            if (IsInstalled(dep)) continue;
+            var depSource = dep.Contains('@') ? dep : marketplace is not null ? $"{dep}@{marketplace}" : null;
+            if (depSource is null || depth > 5)
+                throw new InvalidOperationException($"{name} depends on {dep}, which is not installed; install it first");
+            var installed = Install(depSource, cwd, force, notes, depth + 1);
+            notes?.Add($"installed dependency {installed.Name} v{installed.Version}");
+        }
+        foreach (var dep in manifest.OptionalDependencies ?? [])
+            if (!IsInstalled(dep)) notes?.Add($"optional: {dep} is not installed (some features of {name} are off)");
+        var (_, missing) = PluginConfig.Resolve(name, manifest);
+        if (missing.Count > 0) notes?.Add($"needs configuration ({string.Join(", ", missing)}): dotcode plugin configure {name}");
         var target = Path.Combine(CacheDir, name);
         if (!PathsEqual(sourceDir, target))
         {

@@ -115,9 +115,29 @@ Plan in [PLAN.md](PLAN.md#v06--background-work--automation-closes-m5).
 | Unattended retry | ✅ | 429/529 after normal retries and fallbacks: keep waiting (Retry-After, 5 s–5 min per wait) up to `unattendedRetryMaxMinutes` (60); default on in `-p`/`serve`, off in the TUI |
 | `/code-review` | ✅ | Engine built-in prompt (TUI, `-p`, SDKs): levels low/medium/high (0/2/4 parallel read-only subagents), PR#/branch/path targets, verification pass, `--fix`, `--comment`; `/init`, `/review`, `/security-review` moved to the engine too, so they now expand in `-p` as well |
 | More hook events, `mcp_tool` hooks | ✅ | 24 events: + `InstructionsLoaded`, `CwdChanged`, `FileChanged`, `ConfigChange` (file watchers, debounced), `WorktreeCreate`/`WorktreeRemove`, `TaskCreated`/`TaskCompleted` (can refuse), `PreSkillShellCommand` (can skip); `mcp_tool` hook type calls a connected MCP server's tool |
-| Workflows | ⏳ | Needs a design first (multi-step saved automations); moved to v0.7 |
+| Workflows | ⏳ | Moved to v0.7 (designed there; built in v0.8) |
 
 Verified: 161 xUnit tests (+18 in `BackgroundTests`, 7 in `HookEventTests`, 6 in `BuiltinPromptTests`, 3 in `UnattendedRetryTests`), all six SDKs' tests, NativeAOT win-x64 publish with zero warnings and a `-p` smoke run that waits for a background shell.
+
+## v0.7 — MCP, plugins, observability (2026-11-28)
+
+Plan in [PLAN.md](PLAN.md#v07--mcp-plugins-observability).
+
+| Item | Status | Notes |
+|---|---|---|
+| Configuration diagnostics | ✅ | `ConfigDiagnostics` (engine): settings/extension load errors, unresolved main/agent models, permission rules that don't parse, name no tool (with "did you mean"), misplace `:*` or are in both allow and deny, hooks on unknown events, matchers that are invalid regex / name no tool / never match a closed value set / are ignored by the event, hooks missing command/url/server, mcp_tool hooks on unconfigured servers, agents listing unknown tools, agents and skills without a description, invalid `allowed-tools`. Shown by `dotcode doctor` (exit 1 on errors, plus the existing API round trip), `/doctor`, a count in `/status`, and a start-up warning in the TUI |
+| `mcp add-json -`, `/mcp reconnect all` | ✅ | JSON from stdin, validated (needs `command` or `url`); reconnect disposes and reconnects every enabled server in parallel |
+| MCP elicitation | ✅ | Client advertises `elicitation` (form + url). Forms become questions (enums as options, booleans Yes/No, optional fields can be left empty, typed values); URL mode shows only http(s) links and never opens them; declined without a user |
+| MCP tasks | ✅ | `execution.taskSupport` + server `tasks` capability: `required` → always background, `optional` → `run_in_background` added to the schema (stripped before the call); `mcp_N` in the background registry, result as `<task-notification>` via `tasks/result`, `TaskStop` → `tasks/cancel`, TTL from the server timeout (default 1 h) |
+| MCP skills | ✅ | `skill://<name>/SKILL.md` resources → skills `server:name` (Skill tool, slash commands, `/skills`); refreshed after (re)connect; file skills win |
+| Plugin `engines`, dependencies, `userConfig` | ✅ | npm-style ranges (`^ ~ x || >= <`); install refuses an incompatible plugin (`--force`), installs missing `dependencies` from the same marketplace, notes missing `optionalDependencies`; `userConfig` stored per plugin (0600 on Unix), substituted as `${user_config.KEY}` in hooks, MCP configs and skills; a plugin missing required options isn't loaded |
+| `plugin configure`, `plugin validate --strict` | ✅ | Configure prompts (sensitive input hidden) or takes `KEY=VALUE`; validate checks the manifest, ranges, dependency names, userConfig types, referenced paths and `${CLAUDE_PLUGIN_ROOT}` files, hook events, MCP entries, undeclared `${user_config.X}`, frontmatter; `--strict` adds unknown fields and fails on warnings |
+| OpenTelemetry GenAI conventions | ✅ | `gen_ai.provider.name`, conversation id, request max tokens/temperature, response id/model, cache read/creation tokens; `invoke_agent` spans for subagents; `gen_ai.tool.type`; `gen_ai.client.token.usage` and `gen_ai.client.operation.duration` metrics |
+| `tool_decision`, `safety_event` | ✅ | OTLP logs (`/v1/logs`) linked to the active span; decision source (config, mode, sandbox, hook, classifier, user…); safety kinds blocked_by_rule/hook/classifier and model_refusal |
+| Cache write split | ✅ | `Usage.CacheWrite1hTokens` from Anthropic `cache_creation.ephemeral_1h_input_tokens`; `cache.ttl` attribute on `dotcode.tokens`; 1-hour writes priced at 1.6× the 5-minute price |
+| Workflows | 📐 | Design in [PLAN.md](PLAN.md#workflows--design-v08); implementation in v0.8 |
+
+Verified: 198 xUnit tests (+4 `DiagnosticsTests`, 3 `ElicitationTests`, 17 `PluginSupportTests`, 4 new MCP SSE tests for elicitation/tasks/skills, telemetry tests for events, GenAI metrics and cache pricing, an Anthropic cache-split contract test), TypeScript SDK tests, NativeAOT win-x64 publish with zero warnings, and AOT smoke runs of `doctor` (reports a misspelled hook event and rule, exits 1), `plugin validate --strict` on the sample plugin, and `-p`.
 
 ## Real-LLM test log (2026-09-28)
 

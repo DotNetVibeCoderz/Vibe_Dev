@@ -57,7 +57,7 @@ DotCode emits traces and metrics through the standard .NET `ActivitySource`/`Met
 {
   "otel": {
     "enabled": true,
-    "endpoint": "http://localhost:4318",          // → /v1/traces and /v1/metrics
+    "endpoint": "http://localhost:4318",          // → /v1/traces, /v1/metrics and /v1/logs
     "headers": { "x-api-key": "${env:OTEL_KEY}" },
     "serviceName": "dotcode",
     "logPrompts": false                            // add the (redacted) prompt to turn spans
@@ -71,9 +71,10 @@ Standard variables work as well: `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_O
 
 | Span | Attributes |
 |---|---|
-| `dotcode.turn` / `dotcode.subagent` | `session.id`, `dotcode.turn.id`, `gen_ai.request.model`, `dotcode.permission.mode`, `dotcode.stop_reason`, `dotcode.model_calls`, `gen_ai.usage.input_tokens`/`output_tokens`, `dotcode.cost_usd` |
-| `chat <model>` (client) | `gen_ai.system`, `gen_ai.request.model`, `gen_ai.response.finish_reasons`, token usage, `error.type` |
-| `execute_tool <name>` | `gen_ai.tool.name`, `gen_ai.tool.call.id`, `dotcode.permission.decision`, `dotcode.tool.outcome` |
+| `dotcode.turn` | `session.id`, `gen_ai.conversation.id`, `dotcode.turn.id`, `gen_ai.request.model`, `dotcode.permission.mode`, `dotcode.stop_reason`, `dotcode.model_calls`, `gen_ai.usage.input_tokens`/`output_tokens`, `dotcode.cost_usd` |
+| `invoke_agent <type>` (subagents) | as above plus `gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.agent.id` |
+| `chat <model>` (client) | `gen_ai.operation.name`, `gen_ai.provider.name` (and the older `gen_ai.system`), `gen_ai.request.model`, `gen_ai.request.max_tokens`, `gen_ai.request.temperature`, `gen_ai.conversation.id`, `gen_ai.response.id`, `gen_ai.response.model`, `gen_ai.response.finish_reasons`, `gen_ai.usage.input_tokens` (including cached), `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`, `dotcode.usage.cache_creation_1h.input_tokens`, `error.type` |
+| `execute_tool <name>` | `gen_ai.operation.name`, `gen_ai.tool.name`, `gen_ai.tool.type` (function / extension for MCP), `gen_ai.tool.call.id`, `dotcode.permission.decision`, `dotcode.tool.outcome` |
 
 Model and tool spans are children of the turn span; a subagent's spans nest under the `Agent` tool call that started it.
 
@@ -81,14 +82,27 @@ Model and tool spans are children of the turn span; a subagent's spans nest unde
 
 | Metric | Unit | Attributes |
 |---|---|---|
-| `dotcode.tokens` | token | `gen_ai.request.model`, `gen_ai.system`, `type` (input/output/cache_read/cache_write) |
+| `dotcode.tokens` | token | `gen_ai.request.model`, `gen_ai.provider.name`, `type` (input/output/cache_read/cache_write), `cache.ttl` (5m/1h, cache writes) |
+| `gen_ai.client.token.usage` | token (histogram) | `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.token.type` (input/output) |
+| `gen_ai.client.operation.duration` | s (histogram) | same, plus `error.type` on failures |
 | `dotcode.cost` | USD | model, system |
 | `dotcode.turns` | turn | `stop_reason` |
 | `dotcode.tool.calls` | call | `tool`, `outcome`, `decision` |
 | `dotcode.llm.duration` | ms (histogram) | model, `outcome` |
 | `dotcode.tool.duration` | ms (histogram) | `tool` |
 
-Spans are flushed every 5 seconds, metrics every 30 seconds and both on exit. Export failures are ignored — telemetry never breaks the agent.
+### Events (OTLP logs)
+
+| Event | Attributes |
+|---|---|
+| `dotcode.tool_decision` | `session.id`, `tool_name`, `tool_use_id`, `decision` (accept/reject), `source` (config, mode, sandbox, hook, classifier, user_temporary, user_permanent, user, interrupt) |
+| `dotcode.safety_event` | `session.id`, `kind` (blocked_by_rule, blocked_by_hook, blocked_by_classifier, model_refusal), `tool_name`, `reason` (redacted), `gen_ai.request.model` for refusals |
+
+Events carry the trace and span id of the call they belong to.
+
+**Cache writes.** Anthropic reports how many cache-write tokens used the 1-hour TTL; they are counted with `cache.ttl=1h` and priced at 1.6× the 5-minute write price (2× vs 1.25× input on Anthropic).
+
+Spans and events are flushed every 5 seconds, metrics every 30 seconds and all of them on exit. Export failures are ignored — telemetry never breaks the agent.
 
 Quick local try with Jaeger:
 

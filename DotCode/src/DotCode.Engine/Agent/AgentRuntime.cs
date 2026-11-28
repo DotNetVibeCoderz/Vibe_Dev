@@ -57,6 +57,7 @@ public sealed class AgentRuntime : IAsyncDisposable
         Memory = MemoryLoader.Load(Cwd, ProjectRoot);
         Hooks = HookRunner.Create(Settings, Extensions.PluginHooks, Cwd);
         Hooks.McpToolCaller = CallMcpToolForHookAsync;
+        Mcp.ElicitationHandler = (request, ct) => ElicitationSession is { } s ? Elicitation.AskAsync(s, request, ct) : Task.FromResult(McpElicitationResult.Decline);
         Audit = Observability.AuditLog.Create(Settings);
         var previousLsp = Lsp;
         Lsp = new Lsp.LspManager(Settings, ProjectRoot);
@@ -92,6 +93,16 @@ public sealed class AgentRuntime : IAsyncDisposable
         }
         if (configs.Count == 0) return;
         await Mcp.ConnectAllAsync(configs, Cwd, ct).ConfigureAwait(false);
+        await RefreshMcpSkillsAsync(ct).ConfigureAwait(false);
+    }
+
+    private List<Extensibility.SkillDefinition> _mcpSkills = [];
+
+    /// <summary>Reloads the skills MCP servers publish (after connecting or reconnecting).</summary>
+    public async Task RefreshMcpSkillsAsync(CancellationToken ct)
+    {
+        _mcpSkills = await Mcp.LoadSkillsAsync(ct).ConfigureAwait(false);
+        Extensions.SetMcpSkills(_mcpSkills);
     }
 
     private static void ApplyEnv(Settings settings)
@@ -109,6 +120,7 @@ public sealed class AgentRuntime : IAsyncDisposable
         ApplyEnv(Settings);
         Router = new ModelRouter(Settings);
         Extensions = ExtensionRegistry.Load(ProjectRoot, Settings);
+        Extensions.SetMcpSkills(_mcpSkills);
         Memory = MemoryLoader.Load(Cwd, ProjectRoot);
         Hooks = HookRunner.Create(Settings, Extensions.PluginHooks, Cwd);
         Hooks.McpToolCaller = CallMcpToolForHookAsync;
@@ -191,6 +203,9 @@ public sealed class AgentRuntime : IAsyncDisposable
         var log = ProcessRunner.TryRun("git", "log --oneline -n 5", cwd);
         return new GitInfo(true, branch, main, string.IsNullOrWhiteSpace(status) ? "(clean)" : status, log);
     }
+
+    /// <summary>The latest main session: MCP elicitations ask its user.</summary>
+    internal AgentSession? ElicitationSession { get; set; }
 
     private async Task<(string Text, bool IsError)> CallMcpToolForHookAsync(string server, string tool, JsonElement args, CancellationToken ct)
     {

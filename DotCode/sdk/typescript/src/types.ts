@@ -89,7 +89,7 @@ export interface SessionEventMap {
   "todo.updated": { todos: TodoItem[] };
   "subagent.started": { toolUseId: string; agentType: string; description: string; model: string };
   "subagent.completed": { toolUseId: string; agentType: string; usage: Usage; durationMs: number; toolUses: number };
-  "background.task": { taskId: string; kind: "shell" | "agent" | "monitor" | "schedule" | "message"; status: string; description: string; summary?: string | null };
+  "background.task": { taskId: string; kind: "shell" | "agent" | "monitor" | "mcp" | "schedule" | "message"; status: string; description: string; summary?: string | null };
   "context.compacted": { tokensBefore: number; tokensAfter: number; automatic: boolean };
   "usage.updated": { turnUsage: Usage; sessionUsage: Usage; sessionCostUsd: number; contextTokens: number; contextWindow: number };
   "model.changed": { model: string };

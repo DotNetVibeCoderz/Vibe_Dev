@@ -6,7 +6,7 @@ using DotCode.Engine.Agent;
 namespace DotCode.Engine.Background;
 
 /// <summary>Kinds of work that keep running after the tool call that started them returned.</summary>
-public enum BackgroundKind { Shell, Agent, Monitor }
+public enum BackgroundKind { Shell, Agent, Monitor, McpTask }
 
 /// <summary>One background task: a shell started with <c>run_in_background</c>, a background subagent, or a Monitor.</summary>
 public sealed class BackgroundTask
@@ -28,7 +28,7 @@ public sealed class BackgroundTask
     internal Action? StopAction { get; init; }
     public bool IsRunning => Status == "running";
 
-    public string KindName => Kind switch { BackgroundKind.Shell => "shell", BackgroundKind.Agent => "agent", _ => "monitor" };
+    public string KindName => Kind switch { BackgroundKind.Shell => "shell", BackgroundKind.Agent => "agent", BackgroundKind.McpTask => "mcp", _ => "monitor" };
 }
 
 /// <summary>All background tasks of a runtime. Tasks notify their owner session's inbox when they finish (and
@@ -36,7 +36,7 @@ public sealed class BackgroundTask
 public sealed class BackgroundRegistry
 {
     private readonly ConcurrentDictionary<string, BackgroundTask> _tasks = new();
-    private int _agents, _monitors;
+    private int _agents, _monitors, _mcp;
 
     public IReadOnlyList<BackgroundTask> List() => [.. _tasks.Values.OrderBy(t => t.StartedAt)];
     public BackgroundTask? Get(string id) => _tasks.TryGetValue(id, out var t) ? t : null;
@@ -50,6 +50,7 @@ public sealed class BackgroundRegistry
     {
         BackgroundKind.Agent => "agent_" + Interlocked.Increment(ref _agents).ToString(CultureInfo.InvariantCulture),
         BackgroundKind.Monitor => "monitor_" + Interlocked.Increment(ref _monitors).ToString(CultureInfo.InvariantCulture),
+        BackgroundKind.McpTask => "mcp_" + Interlocked.Increment(ref _mcp).ToString(CultureInfo.InvariantCulture),
         _ => throw new ArgumentException("shell ids come from the shell manager", nameof(kind)),
     };
 

@@ -70,6 +70,7 @@ public static class ToolExecutor
         activity?.SetTag("gen_ai.operation.name", "execute_tool");
         activity?.SetTag("gen_ai.tool.name", call.Name);
         activity?.SetTag("gen_ai.tool.call.id", call.Id);
+        activity?.SetTag("gen_ai.tool.type", call.Name.StartsWith("mcp__", StringComparison.Ordinal) ? "extension" : "function");
         activity?.SetTag("session.id", session.Id);
         var trace = new CallTrace { Input = call.Input };
         var sw = Stopwatch.StartNew();
@@ -95,6 +96,7 @@ public static class ToolExecutor
         var toolTag = new KeyValuePair<string, object?>("tool", call.Name);
         Telemetry.ToolCalls.Add(1, toolTag, new("outcome", outcome), new("decision", trace.Decision));
         Telemetry.ToolDuration.Record(ms, toolTag);
+        Telemetry.ToolDecision(session.Parent?.Id ?? session.Id, call.Name, call.Id, outcome is "blocked" && trace.Decision is not "denied" ? "blocked" : trace.Decision, trace.Reason);
         if (activity is not null)
         {
             activity.SetTag("dotcode.permission.decision", trace.Decision);

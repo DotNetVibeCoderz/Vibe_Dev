@@ -149,8 +149,12 @@ internal sealed partial class App : IInteractionHandler
 
         _screen.Write(Ansi.BracketedPasteOff);
         Commit(Banner.Render(_theme, _session, _screen.ContentWidth), spacing: false);
-        foreach (var err in _runtime.Loader.Errors.Concat(_runtime.Extensions.Errors))
-            Commit(_blocks.Notice(NoticeLevel.Warning, err, _screen.ContentWidth));
+        // Configuration that silently doesn't work (bad rules, hooks that never match…): say so once at start-up.
+        var issues = Engine.Diagnostics.ConfigDiagnostics.Check(_runtime);
+        foreach (var issue in issues.Where(i => i.Level == Engine.Diagnostics.IssueLevel.Error).Take(5))
+            Commit(_blocks.Notice(NoticeLevel.Warning, issue.Message, _screen.ContentWidth));
+        if (issues.Count > 0)
+            Commit(_blocks.Notice(NoticeLevel.Warning, $"{issues.Count} configuration issue{(issues.Count == 1 ? "" : "s")} found — run /doctor for details", _screen.ContentWidth));
         if (_session.Mode == PermissionMode.BypassPermissions)
             Commit(_blocks.Notice(NoticeLevel.Warning, "Bypass permissions mode is ON: DotCode will run every tool without asking. Use only in a sandbox.", _screen.ContentWidth));
         if (_session.Messages.Count > 0) ReplayTranscript();

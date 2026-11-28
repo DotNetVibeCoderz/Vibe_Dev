@@ -61,6 +61,8 @@ public sealed record Usage
     public long OutputTokens { get; init; }
     public long CacheReadTokens { get; init; }
     public long CacheWriteTokens { get; init; }
+    /// <summary>The part of <see cref="CacheWriteTokens"/> written with a 1-hour TTL (the rest is 5-minute).</summary>
+    public long CacheWrite1hTokens { get; init; }
     public long ReasoningTokens { get; init; }
 
     public long TotalTokens => InputTokens + OutputTokens + CacheReadTokens + CacheWriteTokens;
@@ -73,6 +75,7 @@ public sealed record Usage
         OutputTokens = a.OutputTokens + b.OutputTokens,
         CacheReadTokens = a.CacheReadTokens + b.CacheReadTokens,
         CacheWriteTokens = a.CacheWriteTokens + b.CacheWriteTokens,
+        CacheWrite1hTokens = a.CacheWrite1hTokens + b.CacheWrite1hTokens,
         ReasoningTokens = a.ReasoningTokens + b.ReasoningTokens,
     };
 
@@ -119,10 +122,16 @@ public sealed record ModelCapabilities
     public decimal OutputPricePerMTok { get; init; }
     public decimal CacheReadPricePerMTok { get; init; }
     public decimal CacheWritePricePerMTok { get; init; }
+    /// <summary>Price of 1-hour cache writes; 0 = 1.6× the 5-minute price (2× vs 1.25× input on Anthropic).</summary>
+    public decimal CacheWrite1hPricePerMTok { get; init; }
 
-    public decimal EstimateCost(Usage u) =>
-        (u.InputTokens * InputPricePerMTok + u.OutputTokens * OutputPricePerMTok +
-         u.CacheReadTokens * CacheReadPricePerMTok + u.CacheWriteTokens * CacheWritePricePerMTok) / 1_000_000m;
+    public decimal EstimateCost(Usage u)
+    {
+        var oneHour = Math.Min(u.CacheWrite1hTokens, u.CacheWriteTokens);
+        var oneHourPrice = CacheWrite1hPricePerMTok > 0 ? CacheWrite1hPricePerMTok : CacheWritePricePerMTok * 1.6m;
+        return (u.InputTokens * InputPricePerMTok + u.OutputTokens * OutputPricePerMTok + u.CacheReadTokens * CacheReadPricePerMTok
+                + (u.CacheWriteTokens - oneHour) * CacheWritePricePerMTok + oneHour * oneHourPrice) / 1_000_000m;
+    }
 }
 
 public sealed record ModelInfo(string ProviderId, string Id, string? DisplayName = null)

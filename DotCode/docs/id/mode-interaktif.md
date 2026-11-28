@@ -83,7 +83,7 @@ Tempelan panjang diringkas menjadi `[Pasted text #1 +42 lines]`.
 | `/resume [id]` | Lanjutkan sesi sebelumnya |
 | `/rewind` | Pulihkan kode dan/atau percakapan |
 | `/export [file]` | Ekspor percakapan ke Markdown |
-| `/mcp` | Status server MCP; `/mcp reconnect <nama>` |
+| `/mcp` | Status server MCP; `/mcp reconnect <nama>` atau `/mcp reconnect all` |
 | `/agents`, `/skills`, `/hooks` | Daftar subagent, skill, hook |
 | `/plugin` | Daftar/pasang/hapus plugin dan marketplace |
 | `/todos`, `/bashes` | Daftar tugas; shell latar belakang |
@@ -91,7 +91,7 @@ Tempelan panjang diringkas menjadi `[Pasted text #1 +42 lines]`.
 | `/loop [interval] <prompt>` | Ulangi prompt setiap interval (`5m`, `1h`), atau atur jeda sendiri tanpa interval; `/loop stop` mengakhirinya — lihat [Pekerjaan latar belakang](tools.md#pekerjaan-latar-belakang-dan-notifikasi) |
 | `/review`, `/security-review` | Review perubahan kode |
 | `/code-review [low\|medium\|high] [PR#\|branch\|path] [--fix] [--comment]` | Cari bug dengan subagent baca-saja paralel, verifikasi tiap kandidat terhadap kode, laporkan yang lolos dari yang paling parah; `--fix` menerapkan yang terkonfirmasi, `--comment` memasangnya di PR (lewat `gh`). Juga berjalan di `-p` dan SDK |
-| `/status`, `/doctor` | Status sesi; diagnosis instalasi |
+| `/status`, `/doctor` | Status sesi (dengan jumlah masalah konfigurasi); diagnosis instalasi dan konfigurasi |
 | `/about` | Versi dan kredit |
 | `/exit` | Keluar |
 

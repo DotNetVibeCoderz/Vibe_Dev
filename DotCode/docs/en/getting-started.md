@@ -49,6 +49,8 @@ dotcode --version
 dotcode doctor
 ```
 
+`doctor` also checks your configuration: unreadable settings and agent/skill/command files, permission rules that name no tool or can never apply, hooks on unknown events or with matchers that never match, agents listing unknown tools, models that don't resolve, and an API round trip. It exits with 1 when it finds errors. Inside the TUI, `/doctor` shows the same configuration report, and DotCode warns at start-up when there are issues.
+
 Optional helpers: **Git** (for Git Bash on Windows and git-aware features) and **ripgrep** (`rg`, faster search; a managed fallback is built in).
 
 ## 2. Configure a model provider

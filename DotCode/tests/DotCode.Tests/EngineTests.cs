@@ -477,7 +477,46 @@ public sealed class AgentLoopTests : IDisposable
         Assert.Contains("dotcode-test", traces);
         Assert.Contains("\"dotcode.tool.calls\"", metrics);
         Assert.Contains("\"dotcode.turns\"", metrics);
+        Assert.Contains("\"gen_ai.client.token.usage\"", metrics);
+        Assert.Contains("\"gen_ai.client.operation.duration\"", metrics);
+        Assert.Contains("\"gen_ai.provider.name\"", traces);
+        Assert.Contains("\"gen_ai.conversation.id\"", traces);
+        var logs = string.Concat(handler.Requests.Where(r => r.Path == "/v1/logs").Select(r => r.Body));
+        Assert.Contains("\"dotcode.tool_decision\"", logs);
+        Assert.Contains("\"tool_name\"", logs);
         Assert.All(handler.Requests, r => Assert.Equal("k", r.ApiKey));
+    }
+
+    [Theory]
+    [InlineData("rule:Bash(ls:*)", null, "accept", "config", false)]
+    [InlineData("user:once", null, "accept", "user_temporary", false)]
+    [InlineData("user:always", null, "accept", "user_permanent", false)]
+    [InlineData("rejected", null, "reject", "user", false)]
+    [InlineData("denied", "Bash(rm:*)", "reject", "config", true)]
+    [InlineData("denied", "auto mode: deletes files", "reject", "classifier", true)]
+    [InlineData("denied", "PermissionRequest hook: no", "reject", "hook", true)]
+    public void Tool_decisions_and_safety_events_are_emitted(string trace, string? reason, string decision, string source, bool safety)
+    {
+        var events = new List<TelemetryEvent>();
+        void Capture(TelemetryEvent e) => events.Add(e);
+        Telemetry.EventRecorded += Capture;
+        try { Telemetry.ToolDecision("s1", "Bash", "t1", trace, reason); }
+        finally { Telemetry.EventRecorded -= Capture; }
+        var d = Assert.Single(events, e => e.Name == "dotcode.tool_decision");
+        Assert.Equal(decision, d.Attributes.Single(a => a.Key == "decision").Value);
+        Assert.Equal(source, d.Attributes.Single(a => a.Key == "source").Value);
+        Assert.Equal(safety, events.Any(e => e.Name == "dotcode.safety_event"));
+    }
+
+    [Fact]
+    public void One_hour_cache_writes_are_priced_separately()
+    {
+        var caps = new ModelCapabilities { InputPricePerMTok = 3m, CacheWritePricePerMTok = 3.75m };
+        var fiveMinute = caps.EstimateCost(new Usage { CacheWriteTokens = 1_000_000 });
+        var mixed = caps.EstimateCost(new Usage { CacheWriteTokens = 1_000_000, CacheWrite1hTokens = 400_000 });
+        Assert.Equal(3.75m, fiveMinute);
+        Assert.Equal(0.6m * 3.75m + 0.4m * 6m, mixed);
+        Assert.Equal(400_000, (new Usage { CacheWrite1hTokens = 150_000 } + new Usage { CacheWrite1hTokens = 250_000 }).CacheWrite1hTokens);
     }
 
     private sealed class CapturingHandler : HttpMessageHandler

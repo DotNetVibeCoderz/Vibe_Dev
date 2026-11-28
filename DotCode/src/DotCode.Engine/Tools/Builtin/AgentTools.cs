@@ -227,7 +227,7 @@ public sealed class SkillTool : Tool
 
                 """);
             var any = false;
-            foreach (var (name, skill) in Registry?.Skills ?? [])
+            foreach (var (name, skill) in Registry?.AllSkills ?? new Dictionary<string, SkillDefinition>())
             {
                 any = true;
                 sb.Append("- ").Append(name).Append(": ").Append(skill.Description).Append('\n');
@@ -244,14 +244,14 @@ public sealed class SkillTool : Tool
         """);
     public override bool IsReadOnly(JsonElement input) => true;
     public override bool IsConcurrencySafe(JsonElement input) => false;
-    public override bool IsEnabled(AgentSession session) => session.Runtime.Extensions.Skills.Count > 0;
+    public override bool IsEnabled(AgentSession session) => session.Runtime.Extensions.AllSkills.Count > 0;
     public override string DisplayName(JsonElement input, AgentSession s) => $"Skill({Str(input, "skill")})";
     public override PermissionTarget GetPermissionTarget(JsonElement input, AgentSession s) => new(PermissionKind.Skill, Str(input, "skill"));
 
     public override Task<ToolResult> ExecuteAsync(JsonElement input, ToolContext ctx, CancellationToken ct)
     {
         var name = Str(input, "skill").TrimStart('/');
-        var skills = ctx.Session.Runtime.Extensions.Skills;
+        var skills = ctx.Session.Runtime.Extensions.AllSkills;
         if (!skills.TryGetValue(name, out var skill))
             skill = skills.Values.FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (skill is null) return Task.FromResult(ToolResult.Error($"Unknown skill: {name}. Available: {string.Join(", ", skills.Keys)}"));
@@ -262,6 +262,8 @@ public sealed class SkillTool : Tool
     {
         var body = skill.Body.Replace("${CLAUDE_PLUGIN_ROOT}", skill.BaseDir).Replace("${DOTCODE_PLUGIN_ROOT}", skill.BaseDir)
             .Replace("{baseDir}", skill.BaseDir);
+        if (skill.PluginName is { } plugin && Extensibility.ExtensionRegistry.PluginUserConfig.TryGetValue(plugin, out var userConfig))
+            body = Extensibility.PluginConfig.Expand(body, userConfig, json: false);
         var sb = new StringBuilder();
         sb.Append("Launching skill: ").Append(skill.QualifiedName).Append('\n');
         sb.Append("Base directory for this skill: ").Append(skill.BaseDir).Append("\n\n");

@@ -83,7 +83,7 @@ Large pastes collapse into `[Pasted text #1 +42 lines]`, like Claude Code.
 | `/resume [id]` | Resume a previous session (picker) |
 | `/rewind` | Restore code and/or conversation to an earlier point |
 | `/export [file]` | Export the conversation to Markdown |
-| `/mcp` | MCP server status and tools; `/mcp reconnect <name>` |
+| `/mcp` | MCP server status and tools; `/mcp reconnect <name>` or `/mcp reconnect all` |
 | `/agents`, `/skills`, `/hooks` | List subagents, skills, hooks |
 | `/plugin` | List plugins; `install`, `remove`, `enable`, `disable`, `marketplace add` |
 | `/todos`, `/bashes` | Todo list; background shells (`/bashes kill <id>`) |
@@ -91,7 +91,7 @@ Large pastes collapse into `[Pasted text #1 +42 lines]`, like Claude Code.
 | `/loop [interval] <prompt>` | Repeat a prompt every interval (`5m`, `1h`), or self-paced without one; `/loop stop` ends it — see [Background work](tools.md#background-work-and-notifications) |
 | `/review`, `/security-review` | Review the current changes |
 | `/code-review [low\|medium\|high] [PR#\|branch\|path] [--fix] [--comment]` | Find bugs with parallel read-only subagents, verify each candidate against the code, report the survivors most severe first; `--fix` applies the confirmed ones, `--comment` posts them on the PR (via `gh`). Also works in `-p` and the SDKs |
-| `/status`, `/doctor` | Session status; installation diagnostics |
+| `/status`, `/doctor` | Session status (with a configuration issue count); installation and configuration diagnostics |
 | `/about` | Version and credits |
 | `/exit` | Quit |
 

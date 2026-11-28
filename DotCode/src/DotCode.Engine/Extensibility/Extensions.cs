@@ -53,6 +53,25 @@ public sealed record PluginInfo(string Name, string Version, string Description,
 public sealed class ExtensionRegistry
 {
     public Dictionary<string, SkillDefinition> Skills { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    private volatile IReadOnlyDictionary<string, SkillDefinition> _mcpSkills = new Dictionary<string, SkillDefinition>();
+
+    /// <summary>Skills published by MCP servers (<c>server:skill</c>); replaced as a whole after (re)connects.</summary>
+    public void SetMcpSkills(IEnumerable<SkillDefinition> skills) =>
+        _mcpSkills = skills.GroupBy(s => s.QualifiedName, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>File skills plus MCP skills (a file skill wins on a name clash).</summary>
+    public IReadOnlyDictionary<string, SkillDefinition> AllSkills
+    {
+        get
+        {
+            var mcp = _mcpSkills;
+            if (mcp.Count == 0) return Skills;
+            var all = new Dictionary<string, SkillDefinition>(Skills, StringComparer.OrdinalIgnoreCase);
+            foreach (var (k, v) in mcp) all.TryAdd(k, v);
+            return all;
+        }
+    }
     public Dictionary<string, CommandDefinition> Commands { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, AgentDefinition> Agents { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, OutputStyleDefinition> OutputStyles { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -61,6 +80,8 @@ public sealed class ExtensionRegistry
     public Dictionary<string, List<HookMatcher>> PluginHooks { get; } = new(StringComparer.Ordinal);
     /// <summary>MCP servers contributed by enabled plugins.</summary>
     public Dictionary<string, McpServerConfig> PluginMcpServers { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Resolved <c>userConfig</c> values of loaded plugins (for <c>${user_config.KEY}</c> in skills).</summary>
+    public static System.Collections.Concurrent.ConcurrentDictionary<string, Dictionary<string, string>> PluginUserConfig { get; } = new(StringComparer.Ordinal);
     public List<string> Errors { get; } = [];
 
     public static ExtensionRegistry Load(string projectRoot, Settings settings)
@@ -99,8 +120,22 @@ public sealed class ExtensionRegistry
 
     private void LoadPlugin(PluginInfo plugin)
     {
-        LoadFrom(plugin.RootDir, ExtensionScope.Plugin, plugin.Name);
         var manifest = PluginManager.ReadManifest(plugin.RootDir);
+        if (manifest?.Engines?.GetValueOrDefault("dotcode") is { } range && !VersionRange.Satisfies(AppInfo.Version, range))
+        {
+            Errors.Add($"plugin {plugin.Name} needs DotCode {range} (this is {AppInfo.Version}); it was not loaded");
+            return;
+        }
+        var (userConfig, missing) = PluginConfig.Resolve(plugin.Name, manifest);
+        if (missing.Count > 0)
+        {
+            Errors.Add($"plugin {plugin.Name} needs configuration ({string.Join(", ", missing)}); run: dotcode plugin configure {plugin.Name}");
+            return;
+        }
+        foreach (var dep in manifest?.Dependencies ?? [])
+            if (!PluginManager.IsInstalled(dep)) Errors.Add($"plugin {plugin.Name} depends on {dep}, which is not installed");
+        LoadFrom(plugin.RootDir, ExtensionScope.Plugin, plugin.Name);
+        PluginUserConfig[plugin.Name] = userConfig;
         var hooksPath = Path.Combine(plugin.RootDir, "hooks", "hooks.json");
         try
         {
@@ -110,7 +145,7 @@ public sealed class ExtensionRegistry
             hooksJson ??= File.Exists(hooksPath) ? File.ReadAllText(hooksPath) : null;
             if (hooksJson is not null)
             {
-                hooksJson = PluginManager.ExpandRoot(hooksJson, plugin.RootDir);
+                hooksJson = PluginConfig.Expand(PluginManager.ExpandRoot(hooksJson, plugin.RootDir), userConfig, json: true);
                 var file = JsonSerializer.Deserialize(hooksJson, SettingsJsonContext.Default.HooksFile);
                 var hooks = file?.Hooks ?? JsonSerializer.Deserialize(hooksJson, SettingsJsonContext.Default.DictionaryStringListHookMatcher);
                 if (hooks is not null)
@@ -126,7 +161,7 @@ public sealed class ExtensionRegistry
             else if (File.Exists(Path.Combine(plugin.RootDir, ".mcp.json"))) mcpJson = File.ReadAllText(Path.Combine(plugin.RootDir, ".mcp.json"));
             if (mcpJson is not null)
             {
-                mcpJson = PluginManager.ExpandRoot(mcpJson, plugin.RootDir);
+                mcpJson = PluginConfig.Expand(PluginManager.ExpandRoot(mcpJson, plugin.RootDir), userConfig, json: true);
                 var cfg = JsonSerializer.Deserialize(mcpJson, SettingsJsonContext.Default.McpConfigFile);
                 if (cfg?.McpServers is not null)
                     foreach (var (name, server) in cfg.McpServers) PluginMcpServers[$"{plugin.Name}_{name}"] = server;

@@ -118,10 +118,18 @@ public static class Commands
             }
             case "add-json":
             {
-                if (a.Count < 3) { Console.Error.WriteLine("Usage: dotcode mcp add-json [--scope user|project] <name> '<json>'"); return 2; }
+                if (a.Count < 3) { Console.Error.WriteLine("Usage: dotcode mcp add-json [--scope user|project] <name> '<json>' (or - to read the JSON from stdin)"); return 2; }
                 var scope = a.Contains("--scope") ? a[a.IndexOf("--scope") + 1] : "user";
                 var args = a.Where((x, i) => x != "--scope" && (i == 0 || a[i - 1] != "--scope")).Skip(1).ToList();
-                var cfg = System.Text.Json.JsonSerializer.Deserialize(args[1], SettingsJsonContext.Default.McpServerConfig)!;
+                var jsonText = args[1] == "-" ? await Console.In.ReadToEndAsync(ct) : args[1];
+                McpServerConfig? cfg;
+                try { cfg = System.Text.Json.JsonSerializer.Deserialize(jsonText, SettingsJsonContext.Default.McpServerConfig); }
+                catch (System.Text.Json.JsonException ex) { Console.Error.WriteLine($"Invalid server JSON: {ex.Message}"); return 2; }
+                if (cfg is null || (cfg.Command is not { Length: > 0 } && cfg.Url is not { Length: > 0 }))
+                {
+                    Console.Error.WriteLine("The server JSON needs \"command\" (stdio) or \"url\" (http/sse).");
+                    return 2;
+                }
                 Console.WriteLine($"Added MCP server {args[0]} ({McpManager.AddServer(scope, root, args[0], cfg)})");
                 return 0;
             }
@@ -174,9 +182,26 @@ public static class Commands
             switch (a.FirstOrDefault() ?? "list")
             {
                 case "install" or "add" when a.Count > 1:
-                    var p = PluginManager.Install(a[1], cwd);
+                {
+                    var notes = new List<string>();
+                    var p = PluginManager.Install(a[1], cwd, force: a.Contains("--force"), notes);
                     Console.WriteLine($"✓ Installed plugin {p.Name} v{p.Version} → {p.RootDir}");
+                    foreach (var n in notes) Console.WriteLine($"  · {n}");
                     return 0;
+                }
+                case "validate":
+                {
+                    var strict = a.Contains("--strict");
+                    var target = a.Skip(1).FirstOrDefault(x => !x.StartsWith("--", StringComparison.Ordinal)) ?? ".";
+                    var dir = PluginManager.ListInstalled().FirstOrDefault(x => x.Name == target)?.RootDir ?? DotCodePaths.Resolve(target, cwd);
+                    var issues = PluginValidator.Validate(dir, strict);
+                    foreach (var (error, message) in issues) Console.WriteLine($"{(error ? "✗" : "!")} {message}");
+                    var errors = issues.Count(i => i.Error);
+                    Console.WriteLine(errors == 0 ? $"✓ {dir}: valid{(issues.Count > 0 ? $" ({issues.Count} warning{(issues.Count == 1 ? "" : "s")})" : "")}" : $"✗ {dir}: {errors} error{(errors == 1 ? "" : "s")}");
+                    return errors == 0 ? 0 : 1;
+                }
+                case "configure" when a.Count > 1:
+                    return ConfigurePlugin(a[1], a.Skip(2).ToList());
                 case "remove" or "uninstall" when a.Count > 1:
                     Console.WriteLine(PluginManager.Uninstall(a[1]) ? $"Removed plugin {a[1]}" : $"Plugin {a[1]} is not installed");
                     return 0;
@@ -218,6 +243,65 @@ public static class Commands
             Console.Error.WriteLine($"error: {ex.Message}");
             return 1;
         }
+    }
+
+    /// <summary><c>dotcode plugin configure &lt;name&gt; [KEY=VALUE…]</c>: sets a plugin's userConfig options (prompting
+    /// for each when no pairs are given and stdin is a terminal). Sensitive values are read without echo.</summary>
+    private static int ConfigurePlugin(string name, List<string> pairs)
+    {
+        var plugin = PluginManager.ListInstalled().FirstOrDefault(p => p.Name == name);
+        if (plugin is null) { Console.Error.WriteLine($"Plugin {name} is not installed"); return 1; }
+        var options = PluginConfig.Options(PluginManager.ReadManifest(plugin.RootDir));
+        if (options.Count == 0) { Console.WriteLine($"{name} has no options to configure"); return 0; }
+        var values = PluginConfig.Load(name);
+        if (pairs.Count == 0 && Console.IsInputRedirected)
+        {
+            foreach (var o in options)
+                Console.WriteLine($"{o.Key,-20} {(values.ContainsKey(o.Key) ? (o.Sensitive ? "(set)" : values[o.Key]) : o.Default is { } d ? $"(default {d})" : o.Required ? "(required, not set)" : "(not set)")}  {o.Description}");
+            return 0;
+        }
+        if (pairs.Count > 0)
+        {
+            foreach (var pair in pairs)
+            {
+                var eq = pair.IndexOf('=');
+                var option = eq > 0 ? options.FirstOrDefault(o => o.Key == pair[..eq]) : null;
+                if (option is null) { Console.Error.WriteLine($"Unknown option '{(eq > 0 ? pair[..eq] : pair)}' (options: {string.Join(", ", options.Select(o => o.Key))})"); return 2; }
+                var value = pair[(eq + 1)..];
+                if (PluginConfig.Validate(option, value) is { } problem) { Console.Error.WriteLine($"{option.Key}: {problem}"); return 2; }
+                values[option.Key] = value;
+            }
+        }
+        else
+        {
+            foreach (var o in options)
+            {
+                var current = values.TryGetValue(o.Key, out var c) ? (o.Sensitive ? "set" : c) : o.Default;
+                Console.Write($"{o.Title}{(o.Description is { } desc ? $" — {desc}" : "")}{(current is not null ? $" [{current}]" : "")}: ");
+                var input = o.Sensitive ? ReadSecret() : Console.ReadLine();
+                if (string.IsNullOrEmpty(input)) continue;
+                if (PluginConfig.Validate(o, input) is { } problem) { Console.Error.WriteLine($"{o.Key}: {problem}"); return 2; }
+                values[o.Key] = input;
+            }
+        }
+        PluginConfig.Save(name, values);
+        var missing = options.Where(o => o.Required && !values.ContainsKey(o.Key) && o.Default is null).Select(o => o.Key).ToList();
+        Console.WriteLine(missing.Count == 0 ? $"✓ Saved configuration for {name}" : $"Saved; still missing: {string.Join(", ", missing)}");
+        return missing.Count == 0 ? 0 : 1;
+    }
+
+    private static string ReadSecret()
+    {
+        var sb = new System.Text.StringBuilder();
+        while (true)
+        {
+            var k = Console.ReadKey(intercept: true);
+            if (k.Key == ConsoleKey.Enter) break;
+            if (k.Key == ConsoleKey.Backspace) { if (sb.Length > 0) sb.Length--; continue; }
+            if (!char.IsControl(k.KeyChar)) sb.Append(k.KeyChar);
+        }
+        Console.WriteLine();
+        return sb.ToString();
     }
 
     private static int Config(List<string> a, string cwd)
@@ -400,7 +484,14 @@ public static class Commands
         Console.WriteLine($"  Memory files:   {runtime.Memory.Count}");
         Console.WriteLine($"  Lang. servers:  {(runtime.Lsp.Enabled ? string.Join("  ", runtime.Lsp.Servers.Select(s => (s.Available ? "✓ " : "✗ ") + s.Name)) : "disabled (lsp.enabled = false)")}");
         Console.WriteLine($"  Skills:         {runtime.Extensions.Skills.Count}   Commands: {runtime.Extensions.Commands.Count}   Agents: {runtime.Extensions.Agents.Count}   Plugins: {runtime.Extensions.Plugins.Count}");
-        foreach (var e in runtime.Loader.Errors.Concat(runtime.Extensions.Errors)) Console.WriteLine($"  ! {e}");
+        var issues = DotCode.Engine.Diagnostics.ConfigDiagnostics.Check(runtime);
+        Console.WriteLine();
+        if (issues.Count == 0) Console.WriteLine("  Configuration:  ✓ no issues");
+        else
+        {
+            Console.WriteLine($"  Configuration:  {issues.Count} issue{(issues.Count == 1 ? "" : "s")}");
+            foreach (var i in issues) Console.WriteLine($"    {(i.Level == DotCode.Engine.Diagnostics.IssueLevel.Error ? "✗" : "!")} [{i.Area}] {i.Message}");
+        }
         Console.WriteLine();
         try
         {
@@ -417,7 +508,7 @@ public static class Commands
             await foreach (var ev in model.Provider.StreamAsync(request, ct))
                 if (ev is DotCode.Abstractions.TextDelta td) text.Append(td.Text);
             Console.WriteLine($"✓ {TextUtil.FirstLine(text.ToString().Trim(), 40)} ({sw.ElapsedMilliseconds}ms)");
-            return 0;
+            return issues.Any(i => i.Level == DotCode.Engine.Diagnostics.IssueLevel.Error) ? 1 : 0;
         }
         catch (Exception ex)
         {

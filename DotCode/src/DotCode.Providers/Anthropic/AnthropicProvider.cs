@@ -363,6 +363,7 @@ public sealed class AnthropicProvider : IModelProvider
         OutputTokens = u.GetInt("output_tokens") ?? (int)prev.OutputTokens,
         CacheReadTokens = u.GetInt("cache_read_input_tokens") ?? (int)prev.CacheReadTokens,
         CacheWriteTokens = u.GetInt("cache_creation_input_tokens") ?? (int)prev.CacheWriteTokens,
+        CacheWrite1hTokens = u.GetProp("cache_creation")?.GetInt("ephemeral_1h_input_tokens") ?? (int)prev.CacheWrite1hTokens,
     };
 
     private static StopReason MapStop(string s) => s switch

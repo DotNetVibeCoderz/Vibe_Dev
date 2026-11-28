@@ -134,7 +134,29 @@ dotcode plugin install https://github.com/org/plugin.git
 dotcode plugin marketplace add ./samples/marketplace
 dotcode plugin install gravicode-toolkit@gravicode
 dotcode plugin list | enable <nama> | disable <nama> | remove <nama>
+dotcode plugin validate ./plugin-saya [--strict]   # periksa sebelum dipublikasikan
+dotcode plugin configure <nama> [KEY=VALUE…]       # isi opsi userConfig plugin
 ```
+
+**Tambahan manifest** (semuanya opsional):
+
+```jsonc
+{
+  "name": "weather-tools",
+  "version": "1.2.0",
+  "engines": { "dotcode": ">=0.7.0 <1.0" },          // rentang gaya npm: ^ ~ x-range, ||
+  "dependencies": ["base-tools"],                     // dipasang lebih dulu (dari marketplace yang sama)
+  "optionalDependencies": ["map-tools"],              // hanya catatan bila tidak ada
+  "userConfig": {
+    "API_KEY": { "type": "string", "required": true, "sensitive": true, "description": "Kunci API cuaca" },
+    "UNITS":   { "type": "string", "default": "metric", "description": "metric atau imperial" }
+  }
+}
+```
+
+- `engines.dotcode`: instalasi menolak plugin yang tidak mencakup versi DotCode ini (`--force` untuk memaksa); plugin terpasang yang tidak lagi cocok tidak dimuat, dengan peringatan saat start-up.
+- `userConfig` (tipe `string`, `number`, `boolean`, `directory`, `file`): nilai disimpan per plugin di `~/.dotcode/plugins/config/<nama>.json` (hanya pemilik di macOS/Linux) dan disisipkan sebagai `${user_config.KEY}` di hooks, konfigurasi server MCP, dan skill. Plugin dengan opsi wajib yang belum diisi tidak dimuat sampai Anda menjalankan `dotcode plugin configure <nama>` (menanyakan tiap opsi, menyembunyikan nilai sensitif; atau berikan `KEY=VALUE`).
+- `validate` melaporkan hal yang membuat plugin gagal dimuat atau diam-diam tidak berfungsi: JSON tidak valid, `name` tidak ada, rentang versi dan nama dependensi yang salah, event hook tak dikenal, path di manifest atau `${CLAUDE_PLUGIN_ROOT}/…` yang tidak ada, server MCP tanpa `command`/`url`, `${user_config.X}` yang tidak dideklarasikan, agent dan skill tanpa description. `--strict` juga melaporkan field manifest yang tidak dikenal dan gagal pada peringatan (exit 1), untuk CI.
 
 Contoh plugin di [`samples/plugins/gravicode-toolkit`](../../samples/plugins/gravicode-toolkit): `/gravicode-toolkit:changelog`, `/gravicode-toolkit:explain`, subagent `code-reviewer`, skill `readme-writer`, dan hook edit-log.
 
@@ -153,6 +175,15 @@ dotcode mcp get notes
 dotcode mcp remove notes
 ```
 
-**Transport.** `"type": "stdio"` (default bila ada `command`), `"http"` (Streamable HTTP, spesifikasi terkini; default bila ada `url`) dan `"sse"` (transport HTTP+SSE 2024-11-05: stream GET mengumumkan `endpoint` tujuan POST). Server `http` yang menolak request Streamable HTTP dengan 400/404/405 otomatis dicoba ulang sebagai `sse`, jadi server lama tetap berfungsi; `/mcp` dan `dotcode mcp list` menampilkan transport yang dipakai. Bila proses server berhenti atau stream SSE putus, panggilan yang tertunda langsung gagal dengan "disconnected" alih-alih menggantung; gunakan `/mcp reconnect <nama>`.
+**Transport.** `"type": "stdio"` (default bila ada `command`), `"http"` (Streamable HTTP, spesifikasi terkini; default bila ada `url`) dan `"sse"` (transport HTTP+SSE 2024-11-05: stream GET mengumumkan `endpoint` tujuan POST). Server `http` yang menolak request Streamable HTTP dengan 400/404/405 otomatis dicoba ulang sebagai `sse`, jadi server lama tetap berfungsi; `/mcp` dan `dotcode mcp list` menampilkan transport yang dipakai. Bila proses server berhenti atau stream SSE putus, panggilan yang tertunda langsung gagal dengan "disconnected" alih-alih menggantung; gunakan `/mcp reconnect <nama>` (atau `/mcp reconnect all`).
+
+
+**Menambah dari JSON.** `dotcode mcp add-json <nama> -` membaca JSON server dari stdin (`cat server.json | dotcode mcp add-json fs -`); JSON harus berisi `command` atau `url`.
+
+**Elicitation.** Server dapat meminta input pengguna di tengah pemanggilan (`elicitation/create`). Form (skema JSON datar berisi string, angka, boolean, dan enum) ditanyakan per field di dialog yang sama dengan `AskUserQuestion` (SDK: question handler), dan jawaban yang sudah bertipe dikirim balik; field opsional boleh dikosongkan. Mode URL (protokol 2025-11-25) menampilkan tautan untuk dibuka — tidak pernah dibuka otomatis, dan hanya tautan `http(s)` yang ditawarkan — lalu berlanjut saat Anda memilih *Done*. Tanpa pengguna (`dotcode -p`) semua elicitation ditolak.
+
+**Task.** Tool yang mendeklarasikan `execution.taskSupport` pada server dengan kapabilitas `tasks` (2025-11-25) berjalan sebagai task di sisi server: tool `required` selalu berjalan di latar belakang, tool `optional` bila model mengirim `run_in_background: true` (DotCode menambahkan flag itu ke skemanya dan membuangnya sebelum memanggil). Pemanggilan langsung kembali dengan id task `mcp_N`; hasilnya tiba sebagai `<task-notification>` seperti shell dan agent latar belakang, dan `TaskStop` membatalkan task server (`tasks/cancel`).
+
+**Skill dari server.** Resource bernama `skill://<nama>/SKILL.md` (atau `skill://<nama>`) dimuat sebagai skill `<server>:<nama>` — tersedia untuk tool `Skill` dan sebagai `/<server>:<nama>` — dan diperbarui saat `/mcp reconnect`. Skill file dengan nama sama yang menang.
 
 ![Server MCP notes](../images/mcp-notes.png)

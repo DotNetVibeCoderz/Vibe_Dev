@@ -51,6 +51,19 @@ public sealed class ProviderContractTests : IDisposable
     }
 
     [Fact]
+    public async Task Anthropic_reports_the_one_hour_share_of_cache_writes()
+    {
+        _handler.Respond(Sse(
+            ("message_start", """{"type":"message_start","message":{"id":"m","model":"claude-sonnet-4-5","usage":{"input_tokens":5,"cache_creation_input_tokens":900,"cache_creation":{"ephemeral_5m_input_tokens":300,"ephemeral_1h_input_tokens":600}}}}"""),
+            ("message_delta", """{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}"""),
+            ("message_stop", """{"type":"message_stop"}""")));
+        var p = ProviderFactory.Create("anthropic", new ProviderConfig { Type = "anthropic", ApiKey = "k" });
+        var stop = Assert.Single((await Collect(p, Request("claude-sonnet-4-5"))).OfType<MessageStopped>());
+        Assert.Equal(900, stop.Usage!.CacheWriteTokens);
+        Assert.Equal(600, stop.Usage.CacheWrite1hTokens);
+    }
+
+    [Fact]
     public async Task Anthropic_streams_text_thinking_and_tool_use()
     {
         _handler.Respond(Sse(

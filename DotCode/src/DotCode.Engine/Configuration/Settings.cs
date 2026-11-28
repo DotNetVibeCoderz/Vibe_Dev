@@ -281,6 +281,14 @@ public sealed class PluginManifest
     public JsonElement? Skills { get; set; }
     public JsonElement? Hooks { get; set; }
     public JsonElement? McpServers { get; set; }
+    /// <summary>Host version ranges, e.g. <c>{"dotcode": "&gt;=0.7.0"}</c>.</summary>
+    public Dictionary<string, string>? Engines { get; set; }
+    /// <summary>Plugins (name or name@marketplace) that must be installed.</summary>
+    public List<string>? Dependencies { get; set; }
+    /// <summary>Plugins used when present; their absence is only a note.</summary>
+    public List<string>? OptionalDependencies { get; set; }
+    /// <summary>Options asked of the user: <c>{"KEY": {"type","title","description","required","sensitive","default"}}</c>.</summary>
+    public JsonElement? UserConfig { get; set; }
 }
 
 public sealed class HooksFile

@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using DotCode.Abstractions;
 using DotCode.Engine.Agent;
 using DotCode.Engine.Configuration;
+using DotCode.Engine.Extensibility;
 using DotCode.Engine.Tools;
 
 namespace DotCode.Engine.Mcp;
@@ -56,6 +57,56 @@ public sealed class McpManager : IAsyncDisposable
         await Task.WhenAll(Servers.Where(s => s.Status == McpServerStatus.Pending).Select(s => ConnectAsync(s, cwd, ct))).ConfigureAwait(false);
     }
 
+    /// <summary>Answers elicitations from every server (set by the runtime to ask the current main session's user).</summary>
+    public Func<McpElicitation, CancellationToken, Task<McpElicitationResult>>? ElicitationHandler { get; set; }
+
+    /// <summary>Disconnects and connects a server again (status and error are updated).</summary>
+    public async Task ReconnectAsync(McpServerState state, string cwd, CancellationToken ct)
+    {
+        if (state.Client is { } old)
+        {
+            state.Client = null;
+            await old.DisposeAsync().ConfigureAwait(false);
+        }
+        await ConnectAsync(state, cwd, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Skills that connected servers publish as resources: <c>skill://&lt;name&gt;</c> or
+    /// <c>skill://&lt;name&gt;/SKILL.md</c> (markdown with the usual frontmatter). They are named <c>server:name</c>.</summary>
+    public async Task<List<SkillDefinition>> LoadSkillsAsync(CancellationToken ct)
+    {
+        var skills = new List<SkillDefinition>();
+        foreach (var s in Servers.Where(s => s.Status == McpServerStatus.Connected && s.Client is { SupportsResources: true }))
+        {
+            foreach (var r in s.Client!.Resources.Where(r => r.Uri.StartsWith("skill://", StringComparison.OrdinalIgnoreCase)))
+            {
+                var path = r.Uri["skill://".Length..].TrimEnd('/');
+                var slash = path.IndexOf('/');
+                if (slash >= 0 && !path[(slash + 1)..].Equals("SKILL.md", StringComparison.OrdinalIgnoreCase)) continue;   // other files of a skill
+                var folder = slash >= 0 ? path[..slash] : path;
+                try
+                {
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(15));
+                    var text = await s.Client.ReadResourceAsync(r.Uri, timeout.Token).ConfigureAwait(false);
+                    var fm = Frontmatter.Parse(text);
+                    var name = fm.Get("name") ?? (folder.Length > 0 ? folder : r.Name);
+                    skills.Add(new SkillDefinition(name, fm.Get("description") ?? r.Description ?? "", fm.Body, r.Uri, ExtensionScope.Mcp, s.Name)
+                    {
+                        AllowedTools = fm.GetList("allowed-tools"),
+                        Model = fm.Get("model"),
+                    });
+                }
+                catch (Exception ex) when (ex is McpException or OperationCanceledException && !ct.IsCancellationRequested) { }
+            }
+        }
+        return skills;
+    }
+
+    /// <summary>Reconnects every server that isn't disabled, in parallel.</summary>
+    public Task ReconnectAllAsync(string cwd, CancellationToken ct) =>
+        Task.WhenAll(Servers.Where(s => s.Status != McpServerStatus.Disabled).Select(s => ReconnectAsync(s, cwd, ct)));
+
     public async Task ConnectAsync(McpServerState state, string cwd, CancellationToken ct)
     {
         try
@@ -63,6 +114,7 @@ public sealed class McpManager : IAsyncDisposable
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(Environment.GetEnvironmentVariable("MCP_TIMEOUT") is { } t && int.TryParse(t, out var ms) ? ms / 1000.0 : 30));
             state.Client = await McpClient.ConnectAsync(state.Name, state.Config, cwd, timeout.Token).ConfigureAwait(false);
+            state.Client.ElicitationHandler = (r, c) => ElicitationHandler?.Invoke(r, c) ?? Task.FromResult(McpElicitationResult.Decline);
             state.Status = McpServerStatus.Connected;
             state.Error = null;
         }
@@ -126,7 +178,25 @@ public sealed class McpTool(McpClient client, McpToolInfo info) : Tool
 {
     public override string Name { get; } = SafeName($"mcp__{client.Name}__{info.Name}");
     public override string Description => info.Description.Length > 0 ? info.Description : $"MCP tool {info.Name} from server {client.Name}";
-    public override JsonElement InputSchema => info.InputSchema;
+    public override JsonElement InputSchema => _schema ??= RunsAsTask && info.TaskSupport == "optional" ? WithBackgroundFlag(info.InputSchema) : info.InputSchema;
+    private JsonElement? _schema;
+
+    /// <summary>The server can run this tool as a task (MCP 2025-11-25): required → always in the background,
+    /// optional → when the model passes <c>run_in_background</c>.</summary>
+    private bool RunsAsTask => client.SupportsToolTasks && info.TaskSupport is "optional" or "required";
+
+    private static JsonElement WithBackgroundFlag(JsonElement schema)
+    {
+        if (System.Text.Json.Nodes.JsonNode.Parse(schema.GetRawText()) is not System.Text.Json.Nodes.JsonObject obj) return schema;
+        if (obj["properties"] is not System.Text.Json.Nodes.JsonObject props) obj["properties"] = props = [];
+        if (props.ContainsKey("run_in_background")) return schema;
+        props["run_in_background"] = new System.Text.Json.Nodes.JsonObject
+        {
+            ["type"] = "boolean",
+            ["description"] = "Run as a background task; you get a <task-notification> with the result when it finishes.",
+        };
+        return DotCodeJson.Parse(obj.ToJsonString());
+    }
     public override bool IsReadOnly(JsonElement input) => info.ReadOnlyHint;
     public string ServerName => client.Name;
     public string ToolName => info.Name;
@@ -157,19 +227,78 @@ public sealed class McpTool(McpClient client, McpToolInfo info) : Tool
     {
         try
         {
-            var (content, isError) = await client.CallToolAsync(info.Name, input, ct).ConfigureAwait(false);
-            var text = string.Concat(content.OfType<TextPart>().Select(t => t.Text));
-            return new ToolResult
-            {
-                Content = content.Count > 0 ? content : [new TextPart("(no content)")],
-                IsError = isError,
-                Summary = isError ? "Error" : content.OfType<ImagePart>().Any() ? "Returned image" : $"{text.Split('\n').Length} lines",
-            };
+            if (RunsAsTask && (info.TaskSupport == "required" || input.GetBool("run_in_background") == true))
+                return await StartTaskAsync(StripBackgroundFlag(input), context.Session, ct).ConfigureAwait(false);
+            var (content, isError) = await client.CallToolAsync(info.Name, StripBackgroundFlag(input), ct).ConfigureAwait(false);
+            return Result(content, isError);
         }
         catch (McpException ex)
         {
             return ToolResult.Error($"MCP error from {client.Name}: {ex.Message}");
         }
+    }
+
+    private JsonElement StripBackgroundFlag(JsonElement input)
+    {
+        if (info.InputSchema.GetProp("properties")?.GetProp("run_in_background") is not null || input.GetProp("run_in_background") is null) return input;
+        return DotCodeJson.Build(w =>
+        {
+            w.WriteStartObject();
+            foreach (var p in input.EnumerateObject())
+                if (p.Name != "run_in_background") p.WriteTo(w);
+            w.WriteEndObject();
+        });
+    }
+
+    /// <summary>Creates the server-side task and returns at once; the result arrives as a task notification.</summary>
+    private async Task<ToolResult> StartTaskAsync(JsonElement input, AgentSession session, CancellationToken ct)
+    {
+        var ttl = TimeSpan.FromSeconds(client.Config.Timeout is { } t && t > 0 ? t : 3600);
+        var (task, direct) = await client.CallToolAsTaskAsync(info.Name, input, ttl, ct).ConfigureAwait(false);
+        if (task is null) return Result(direct!.Value.Content, direct.Value.IsError);
+
+        var registry = session.Runtime.Background;
+        var life = new CancellationTokenSource();
+        var bg = registry.Add(new Background.BackgroundTask
+        {
+            Id = registry.NextId(Background.BackgroundKind.McpTask),
+            Kind = Background.BackgroundKind.McpTask,
+            Description = $"{client.Name} - {info.Name} (MCP task {task.TaskId})",
+            Owner = session,
+            StopAction = () => { life.Cancel(); _ = client.CancelTaskAsync(task.TaskId); },
+        });
+        _ = Task.Run(async () =>
+        {
+            string status, body;
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(life.Token);
+                timeout.CancelAfter(ttl);
+                var (content, isError) = await client.GetTaskResultAsync(task.TaskId, timeout.Token).ConfigureAwait(false);
+                var text = string.Join("\n", content.Select(c => c is TextPart tp ? tp.Text : $"[{c.GetType().Name.Replace("Part", "", StringComparison.Ordinal).ToLowerInvariant()}]"));
+                (status, body) = (isError ? "failed" : "completed", text.Length > 0 ? text : "(no content)");
+            }
+            catch (OperationCanceledException) when (life.IsCancellationRequested) { return; }
+            catch (OperationCanceledException) { (status, body) = ("failed", $"the task did not finish within {ttl.TotalMinutes:0} minutes"); _ = client.CancelTaskAsync(task.TaskId); }
+            catch (McpException ex) { (status, body) = ("failed", ex.Message); }
+            registry.Complete(bg, status, body, Background.BackgroundRegistry.Notification(bg, status,
+                $"MCP tool {client.Name}/{info.Name} {(status == "completed" ? "completed" : "failed")}", Util.TextUtil.Truncate(body, 40_000)));
+        }, CancellationToken.None);
+        return ToolResult.Ok(
+            $"Started {info.Name} on MCP server {client.Name} as background task {bg.Id} (server task {task.TaskId}, status {task.Status}). " +
+            "You will receive a <task-notification> with the result when it finishes; continue with other work meanwhile, or stop it with TaskStop.",
+            $"Background task {bg.Id}");
+    }
+
+    private static ToolResult Result(List<ContentPart> content, bool isError)
+    {
+        var text = string.Concat(content.OfType<TextPart>().Select(t => t.Text));
+        return new ToolResult
+        {
+            Content = content.Count > 0 ? content : [new TextPart("(no content)")],
+            IsError = isError,
+            Summary = isError ? "Error" : content.OfType<ImagePart>().Any() ? "Returned image" : $"{text.Split('\n').Length} lines",
+        };
     }
 }
 

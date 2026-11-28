@@ -194,6 +194,7 @@ public sealed partial class AgentSession : IAsyncDisposable
         Effort = parent?.Effort ?? runtime.InitialEffort();
         Tasks = parent?.Tasks ?? new TaskBoard();
         Scheduler = parent?.Scheduler ?? new Background.Scheduler(this);
+        if (parent is null) runtime.ElicitationSession = this;
         Checkpoints = parent?.Checkpoints ?? new CheckpointManager(Path.Combine(DotCodePaths.ProjectDataDir(runtime.Cwd), "checkpoints", id));
         OutputStyle = runtime.Options.OutputStyle ?? runtime.Settings.OutputStyle;
         CustomSystemPrompt = runtime.Options.SystemPrompt;
@@ -368,8 +369,15 @@ public sealed partial class AgentSession : IAsyncDisposable
         _stopHookRetries = 0;
         var turnId = Guid.NewGuid().ToString("n");
         if (!IsSubagent) Checkpoints.CurrentTurnId = turnId;
-        using var activity = Telemetry.Source.StartActivity(IsSubagent ? "dotcode.subagent" : "dotcode.turn");
+        using var activity = Telemetry.Source.StartActivity(IsSubagent ? $"invoke_agent {AgentDefinition?.QualifiedName ?? "general-purpose"}" : "dotcode.turn");
         activity?.SetTag("session.id", Parent?.Id ?? Id);
+        activity?.SetTag("gen_ai.conversation.id", Parent?.Id ?? Id);
+        if (IsSubagent)
+        {
+            activity?.SetTag("gen_ai.operation.name", "invoke_agent");
+            activity?.SetTag("gen_ai.agent.name", AgentDefinition?.QualifiedName ?? "general-purpose");
+            activity?.SetTag("gen_ai.agent.id", Id);
+        }
         activity?.SetTag("dotcode.turn.id", turnId);
         activity?.SetTag("gen_ai.request.model", Model.Qualified);
         activity?.SetTag("dotcode.permission.mode", Mode.ToSetting());
@@ -651,8 +659,13 @@ public sealed partial class AgentSession : IAsyncDisposable
             var callWatch = Stopwatch.StartNew();
             using var activity = Telemetry.Source.StartActivity($"chat {Model.Model}", ActivityKind.Client);
             activity?.SetTag("gen_ai.operation.name", "chat");
-            activity?.SetTag("gen_ai.system", Model.ProviderName);
+            activity?.SetTag("gen_ai.provider.name", Model.ProviderName);
+            activity?.SetTag("gen_ai.system", Model.ProviderName);   // pre-1.37 name, kept for existing dashboards
             activity?.SetTag("gen_ai.request.model", Model.Model);
+            activity?.SetTag("gen_ai.conversation.id", Parent?.Id ?? Id);
+            activity?.SetTag("gen_ai.request.max_tokens", request.MaxOutputTokens);
+            if (request.Temperature is { } temperature) activity?.SetTag("gen_ai.request.temperature", temperature);
+            string? responseId = null, responseModel = null;
             try
             {
                 await foreach (var ev in Model.Provider.StreamAsync(request, ct).ConfigureAwait(false))
@@ -663,6 +676,7 @@ public sealed partial class AgentSession : IAsyncDisposable
                         case ThinkingDelta th: Emit(new AssistantThinkingDeltaEvent(th.Text)); break;
                         case ContentBlockCompleted cb: parts.Add(cb.Part); break;
                         case UsageUpdated uu: usage = uu.Usage; break;
+                        case MessageStarted st: (responseId, responseModel) = (st.Id, st.Model); break;
                         case MessageStopped ms:
                             reason = ms.Reason;
                             if (ms.Usage is not null) usage = ms.Usage;
@@ -678,9 +692,17 @@ public sealed partial class AgentSession : IAsyncDisposable
                 if (activity is not null)
                 {
                     activity.SetTag("gen_ai.response.finish_reasons", reason.Value.ToString());
-                    activity.SetTag("gen_ai.usage.input_tokens", usage.InputTokens);
+                    activity.SetTag("gen_ai.usage.input_tokens", usage.InputTokens + usage.CacheReadTokens + usage.CacheWriteTokens);
                     activity.SetTag("gen_ai.usage.output_tokens", usage.OutputTokens);
+                    activity.SetTag("gen_ai.usage.cache_read.input_tokens", usage.CacheReadTokens);
+                    activity.SetTag("gen_ai.usage.cache_creation.input_tokens", usage.CacheWriteTokens);
+                    if (usage.CacheWrite1hTokens > 0) activity.SetTag("dotcode.usage.cache_creation_1h.input_tokens", usage.CacheWrite1hTokens);
+                    if (responseId is not null) activity.SetTag("gen_ai.response.id", responseId);
+                    activity.SetTag("gen_ai.response.model", responseModel ?? Model.Model);
                 }
+                Telemetry.RecordCall(Model.Model, Model.ProviderName, usage, callWatch.Elapsed, null);
+                if (reason == StopReason.Refusal)
+                    Telemetry.Event("safety_event", new("session.id", Parent?.Id ?? Id), new("kind", "model_refusal"), new("gen_ai.request.model", Model.Qualified));
                 // Order: thinking, text, tool calls (stable for all providers).
                 var ordered = parts.OfType<ThinkingPart>().Cast<ContentPart>()
                     .Concat(parts.Where(p => p is not ThinkingPart and not ToolUsePart))
@@ -692,6 +714,7 @@ public sealed partial class AgentSession : IAsyncDisposable
             {
                 activity?.SetStatus(ActivityStatusCode.Error, ex.Code);
                 activity?.SetTag("error.type", ex.Code);
+                Telemetry.RecordCall(Model.Model, Model.ProviderName, Usage.Zero, callWatch.Elapsed, ex.Code);
                 Telemetry.LlmDuration.Record(callWatch.Elapsed.TotalMilliseconds,
                     new KeyValuePair<string, object?>("gen_ai.request.model", Model.Qualified), new("outcome", ex.Code));
                 if (ex.Code == "context_length" && !compactedForLength)

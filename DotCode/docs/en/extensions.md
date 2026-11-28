@@ -138,7 +138,29 @@ dotcode plugin install https://github.com/org/plugin.git
 dotcode plugin marketplace add ./samples/marketplace
 dotcode plugin install gravicode-toolkit@gravicode # from a marketplace
 dotcode plugin list | enable <name> | disable <name> | remove <name>
+dotcode plugin validate ./my-plugin [--strict]     # check before publishing
+dotcode plugin configure <name> [KEY=VALUE…]       # set the plugin's userConfig options
 ```
+
+**Manifest extras** (all optional):
+
+```jsonc
+{
+  "name": "weather-tools",
+  "version": "1.2.0",
+  "engines": { "dotcode": ">=0.7.0 <1.0" },          // npm-style range: ^ ~ x-ranges, ||
+  "dependencies": ["base-tools"],                     // installed first (from the same marketplace)
+  "optionalDependencies": ["map-tools"],              // a note when missing
+  "userConfig": {
+    "API_KEY": { "type": "string", "required": true, "sensitive": true, "description": "Weather API key" },
+    "UNITS":   { "type": "string", "default": "metric", "description": "metric or imperial" }
+  }
+}
+```
+
+- `engines.dotcode`: install refuses a plugin that excludes this DotCode version (`--force` overrides); an installed one that no longer matches is not loaded, with a start-up warning.
+- `userConfig` (types `string`, `number`, `boolean`, `directory`, `file`): values are stored per plugin in `~/.dotcode/plugins/config/<name>.json` (owner-only on macOS/Linux) and substituted as `${user_config.KEY}` in hooks, MCP server configs and skills. A plugin with a required option that isn't set is not loaded until you run `dotcode plugin configure <name>` (it prompts, hiding sensitive values; or pass `KEY=VALUE`).
+- `validate` reports what would break loading or silently do nothing: invalid JSON, missing `name`, bad version ranges and dependency names, unknown hook events, paths in the manifest or `${CLAUDE_PLUGIN_ROOT}/…` that don't exist, MCP servers without `command`/`url`, `${user_config.X}` that isn't declared, agents and skills without a description. `--strict` also reports unknown manifest fields and fails on warnings (exit 1), for CI.
 
 A marketplace is a folder or git repo with `.dotcode-plugin/marketplace.json` (or `.claude-plugin/marketplace.json`):
 
@@ -168,6 +190,15 @@ dotcode --mcp-config servers.json --strict-mcp-config
 
 Sources, lowest to highest: `~/.dotcode/mcp.json`, enabled plugins, settings `mcpServers`, project `.mcp.json`, `--mcp-config`. Values support `${env:VAR}`. On Windows, `.cmd` shims such as `npx` are handled automatically. Servers connect in parallel at startup (timeout `MCP_TIMEOUT` ms); `/mcp` shows status and `/mcp reconnect <name>` retries.
 
-**Transports.** `"type": "stdio"` (default when `command` is set), `"http"` (Streamable HTTP, the current spec; default when `url` is set) and `"sse"` (the 2024-11-05 HTTP+SSE transport: a GET stream announces an `endpoint` to POST to). An `http` server that rejects the Streamable HTTP request with 400/404/405 is retried automatically as `sse`, so older servers work either way; `/mcp` and `dotcode mcp list` show which transport was used. If a server process exits or its SSE stream drops, pending calls fail immediately with "disconnected" instead of hanging; use `/mcp reconnect <name>`.
+**Transports.** `"type": "stdio"` (default when `command` is set), `"http"` (Streamable HTTP, the current spec; default when `url` is set) and `"sse"` (the 2024-11-05 HTTP+SSE transport: a GET stream announces an `endpoint` to POST to). An `http` server that rejects the Streamable HTTP request with 400/404/405 is retried automatically as `sse`, so older servers work either way; `/mcp` and `dotcode mcp list` show which transport was used. If a server process exits or its SSE stream drops, pending calls fail immediately with "disconnected" instead of hanging; use `/mcp reconnect <name>` (or `/mcp reconnect all`).
+
+
+**Adding from JSON.** `dotcode mcp add-json <name> -` reads the server JSON from stdin (`cat server.json | dotcode mcp add-json fs -`); the JSON must have `command` or `url`.
+
+**Elicitation.** Servers can ask the user for input mid-call (`elicitation/create`). A form (a flat JSON schema of strings, numbers, booleans and enums) is asked field by field in the same dialog as `AskUserQuestion` (SDKs: the question handler), and the typed answers are sent back; optional fields can be left empty. URL mode (protocol 2025-11-25) shows the link to open — it is never opened automatically, and only `http(s)` links are offered — and continues when you choose *Done*. Without a user (`dotcode -p`) every elicitation is declined.
+
+**Tasks.** A tool that declares `execution.taskSupport` on a server with the `tasks` capability (2025-11-25) runs as a server-side task: `required` tools always run in the background, `optional` tools when the model passes `run_in_background: true` (DotCode adds that flag to their schema and strips it before calling). The call returns at once with a `mcp_N` task id; the result arrives as a `<task-notification>` like background shells and agents, and `TaskStop` cancels the server task (`tasks/cancel`).
+
+**Skills from servers.** Resources named `skill://<name>/SKILL.md` (or `skill://<name>`) are loaded as skills `<server>:<name>` — available to the `Skill` tool and as `/<server>:<name>` — and refreshed on `/mcp reconnect`. A file skill with the same name wins.
 
 ![MCP notes server](../images/mcp-notes.png)

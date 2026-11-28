@@ -49,6 +49,8 @@ dotcode --version
 dotcode doctor
 ```
 
+`doctor` juga memeriksa konfigurasi: file settings dan agent/skill/command yang tidak terbaca, aturan izin yang tidak menyebut tool apa pun atau tidak pernah berlaku, hook pada event yang tidak dikenal atau dengan matcher yang tidak pernah cocok, agent yang mencantumkan tool tak dikenal, model yang tidak bisa di-resolve, serta uji koneksi API. Exit code 1 bila ada error. Di TUI, `/doctor` menampilkan laporan konfigurasi yang sama, dan DotCode memberi peringatan saat start-up bila ada masalah.
+
 Opsional: **Git** (Git Bash di Windows dan fitur yang sadar git) serta **ripgrep** (`rg`, pencarian lebih cepat; tersedia fallback bawaan).
 
 ## 2. Konfigurasi provider model

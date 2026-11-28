@@ -11,7 +11,11 @@ using DotCode.Providers.Http;
 
 namespace DotCode.Engine.Mcp;
 
-public sealed record McpToolInfo(string Name, string Description, JsonElement InputSchema, bool ReadOnlyHint);
+/// <param name="TaskSupport">MCP tasks (2025-11-25): forbidden | optional | required.</param>
+public sealed record McpToolInfo(string Name, string Description, JsonElement InputSchema, bool ReadOnlyHint, string TaskSupport = "forbidden");
+
+/// <summary>A server-side task created by a task-augmented request: working | input_required | completed | failed | cancelled.</summary>
+public sealed record McpTaskInfo(string TaskId, string Status, string? StatusMessage, int? PollIntervalMs);
 public sealed record McpPromptInfo(string Name, string Description, IReadOnlyList<string> Arguments);
 public sealed record McpResourceInfo(string Uri, string Name, string? Description, string? MimeType);
 
@@ -35,6 +39,10 @@ public sealed class McpClient : IAsyncDisposable
     public List<McpResourceInfo> Resources { get; private set; } = [];
     public bool SupportsPrompts { get; private set; }
     public bool SupportsResources { get; private set; }
+    /// <summary>The server accepts task-augmented <c>tools/call</c> (capabilities.tasks.requests.tools.call).</summary>
+    public bool SupportsToolTasks { get; private set; }
+    /// <summary>Answers <c>elicitation/create</c> requests; without it they are declined.</summary>
+    public Func<McpElicitation, CancellationToken, Task<McpElicitationResult>>? ElicitationHandler { get; set; }
 
     private McpClient(string name, McpServerConfig config, IMcpTransport transport)
     {
@@ -100,6 +108,11 @@ public sealed class McpClient : IAsyncDisposable
             w.WriteString("protocolVersion", ProtocolVersion);
             w.WriteStartObject("capabilities");
             w.WriteStartObject("roots"); w.WriteBoolean("listChanged", false); w.WriteEndObject();
+            // Forms (2025-06-18) and URL-mode elicitation (2025-11-25).
+            w.WriteStartObject("elicitation");
+            w.WriteStartObject("form"); w.WriteEndObject();
+            w.WriteStartObject("url"); w.WriteEndObject();
+            w.WriteEndObject();
             w.WriteEndObject();
             w.WriteStartObject("clientInfo");
             w.WriteString("name", "dotcode");
@@ -112,6 +125,7 @@ public sealed class McpClient : IAsyncDisposable
         var caps = result.GetProp("capabilities");
         SupportsPrompts = caps?.GetProp("prompts") is not null;
         SupportsResources = caps?.GetProp("resources") is not null;
+        SupportsToolTasks = caps?.GetProp("tasks")?.GetProp("requests")?.GetProp("tools")?.GetProp("call") is not null;
         await NotifyAsync("notifications/initialized", ct).ConfigureAwait(false);
 
         if (caps?.GetProp("tools") is not null || caps is null) await RefreshToolsAsync(ct).ConfigureAwait(false);
@@ -133,7 +147,8 @@ public sealed class McpClient : IAsyncDisposable
                         t.GetString("name") ?? "",
                         t.GetString("description") ?? "",
                         t.GetProp("inputSchema")?.Clone() ?? DotCodeJson.Parse("{\"type\":\"object\"}"),
-                        t.GetProp("annotations")?.GetBool("readOnlyHint") == true));
+                        t.GetProp("annotations")?.GetBool("readOnlyHint") == true,
+                        t.GetProp("execution")?.GetString("taskSupport") ?? "forbidden"));
             cursor = result.GetString("nextCursor");
         } while (cursor is not null);
         Tools = tools;
@@ -180,6 +195,45 @@ public sealed class McpClient : IAsyncDisposable
             (arguments.ValueKind == JsonValueKind.Object ? arguments : DotCodeJson.EmptyObject).WriteTo(w);
         }, cts.Token).ConfigureAwait(false);
         return (ParseContent(result), result.GetBool("isError") == true);
+    }
+
+    /// <summary>Starts <paramref name="tool"/> as a server-side task. Servers may still answer with the result
+    /// directly; then <c>Task</c> is null and <c>Result</c> holds it.</summary>
+    public async Task<(McpTaskInfo? Task, (List<ContentPart> Content, bool IsError)? Result)> CallToolAsTaskAsync(string tool, JsonElement arguments, TimeSpan ttl, CancellationToken ct)
+    {
+        var result = await RequestAsync("tools/call", w =>
+        {
+            w.WriteString("name", tool);
+            w.WritePropertyName("arguments");
+            (arguments.ValueKind == JsonValueKind.Object ? arguments : DotCodeJson.EmptyObject).WriteTo(w);
+            w.WriteStartObject("task");
+            w.WriteNumber("ttl", (long)ttl.TotalMilliseconds);
+            w.WriteEndObject();
+        }, ct).ConfigureAwait(false);
+        if (result.GetProp("task") is { ValueKind: JsonValueKind.Object } task) return (ReadTask(task), null);
+        return (null, (ParseContent(result), result.GetBool("isError") == true));
+    }
+
+    private static McpTaskInfo ReadTask(JsonElement t) =>
+        new(t.GetString("taskId") ?? "", t.GetString("status") ?? "working", t.GetString("statusMessage"), t.GetInt("pollInterval"));
+
+    public async Task<McpTaskInfo> GetTaskAsync(string taskId, CancellationToken ct)
+    {
+        var r = await RequestAsync("tasks/get", w => w.WriteString("taskId", taskId), ct).ConfigureAwait(false);
+        return ReadTask(r.GetProp("task") ?? r);
+    }
+
+    /// <summary>The finished task's tool result (<c>tasks/result</c>).</summary>
+    public async Task<(List<ContentPart> Content, bool IsError)> GetTaskResultAsync(string taskId, CancellationToken ct)
+    {
+        var r = await RequestAsync("tasks/result", w => w.WriteString("taskId", taskId), ct).ConfigureAwait(false);
+        return (ParseContent(r), r.GetBool("isError") == true);
+    }
+
+    public async Task CancelTaskAsync(string taskId)
+    {
+        try { await RequestAsync("tasks/cancel", w => w.WriteString("taskId", taskId), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is McpException or TimeoutException or IOException or InvalidOperationException) { }
     }
 
     public async Task<string> GetPromptAsync(string prompt, IReadOnlyDictionary<string, string> args, CancellationToken ct)
@@ -286,6 +340,13 @@ public sealed class McpClient : IAsyncDisposable
         }
         var method = msg.GetString("method");
         if (method is null) return;
+        if (msg.GetProp("id") is { } elicitId && method == "elicitation/create")
+        {
+            var id = elicitId.Clone();
+            var p = msg.GetProp("params")?.Clone();
+            _ = Task.Run(() => AnswerElicitationAsync(id, p));
+            return;
+        }
         if (msg.GetProp("id") is { } reqId)
         {
             // Server → client requests: answer roots/list and ping; reject others.
@@ -320,6 +381,35 @@ public sealed class McpClient : IAsyncDisposable
         }
         if (method == "notifications/tools/list_changed")
             _ = Task.Run(async () => { try { await RefreshToolsAsync(CancellationToken.None).ConfigureAwait(false); } catch { } });
+    }
+
+    private async Task AnswerElicitationAsync(JsonElement id, JsonElement? p)
+    {
+        var request = new McpElicitation(Name, p?.GetString("mode") ?? (p?.GetString("url") is not null ? "url" : "form"), p?.GetString("message") ?? "",
+            p?.GetProp("requestedSchema")?.Clone(), p?.GetString("url"), p?.GetString("elicitationId"));
+        McpElicitationResult result;
+        try { result = ElicitationHandler is { } h ? await h(request, CancellationToken.None).ConfigureAwait(false) : McpElicitationResult.Decline; }
+        catch (Exception) { result = McpElicitationResult.Cancel; }
+        try
+        {
+            await _transport.SendAsync(DotCodeJson.Build(w =>
+            {
+                w.WriteStartObject();
+                w.WriteString("jsonrpc", "2.0");
+                w.WritePropertyName("id");
+                id.WriteTo(w);
+                w.WriteStartObject("result");
+                w.WriteString("action", result.Action);
+                if (result.Action == "accept" && result.Content is { } content)
+                {
+                    w.WritePropertyName("content");
+                    content.WriteTo(w);
+                }
+                w.WriteEndObject();
+                w.WriteEndObject();
+            }), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or ObjectDisposedException or McpException) { }
     }
 
     public async ValueTask DisposeAsync()

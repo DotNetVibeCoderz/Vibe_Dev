@@ -26,17 +26,70 @@ public static class Telemetry
     public static readonly Histogram<double> LlmDuration = Meter.CreateHistogram<double>("dotcode.llm.duration", "ms", "Model call latency");
     public static readonly Histogram<double> ToolDuration = Meter.CreateHistogram<double>("dotcode.tool.duration", "ms", "Tool execution time");
 
+    // GenAI semantic conventions (gen_ai.client.*): token usage per call and call duration in seconds.
+    public static readonly Histogram<long> GenAiTokenUsage = Meter.CreateHistogram<long>("gen_ai.client.token.usage", "{token}", "Tokens used per model call");
+    public static readonly Histogram<double> GenAiDuration = Meter.CreateHistogram<double>("gen_ai.client.operation.duration", "s", "Model call duration");
+
     public static void RecordUsage(string model, string provider, Usage usage, decimal cost)
     {
         var m = new KeyValuePair<string, object?>("gen_ai.request.model", model);
-        var p = new KeyValuePair<string, object?>("gen_ai.system", provider);
+        var p = new KeyValuePair<string, object?>("gen_ai.provider.name", provider);
         if (usage.InputTokens > 0) Tokens.Add(usage.InputTokens, m, p, new("type", "input"));
         if (usage.OutputTokens > 0) Tokens.Add(usage.OutputTokens, m, p, new("type", "output"));
         if (usage.CacheReadTokens > 0) Tokens.Add(usage.CacheReadTokens, m, p, new("type", "cache_read"));
-        if (usage.CacheWriteTokens > 0) Tokens.Add(usage.CacheWriteTokens, m, p, new("type", "cache_write"));
+        var oneHour = Math.Min(usage.CacheWrite1hTokens, usage.CacheWriteTokens);
+        if (usage.CacheWriteTokens - oneHour > 0) Tokens.Add(usage.CacheWriteTokens - oneHour, m, p, new("type", "cache_write"), new("cache.ttl", "5m"));
+        if (oneHour > 0) Tokens.Add(oneHour, m, p, new("type", "cache_write"), new("cache.ttl", "1h"));
         if (cost > 0) Cost.Add((double)cost, m, p);
     }
+
+    /// <summary>Per-call GenAI metrics (input counts cached tokens too, as the conventions define it).</summary>
+    public static void RecordCall(string model, string provider, Usage usage, TimeSpan duration, string? errorType)
+    {
+        var tags = new List<KeyValuePair<string, object?>> { new("gen_ai.operation.name", "chat"), new("gen_ai.provider.name", provider), new("gen_ai.request.model", model) };
+        if (errorType is not null) tags.Add(new("error.type", errorType));
+        GenAiDuration.Record(duration.TotalSeconds, [.. tags]);
+        if (errorType is not null) return;
+        GenAiTokenUsage.Record(usage.InputTokens + usage.CacheReadTokens + usage.CacheWriteTokens, [.. tags, new("gen_ai.token.type", "input")]);
+        GenAiTokenUsage.Record(usage.OutputTokens, [.. tags, new("gen_ai.token.type", "output")]);
+    }
+
+    /// <summary>Raised for each <see cref="Event"/> (the OTLP exporter subscribes; nothing is kept otherwise).</summary>
+    internal static event Action<TelemetryEvent>? EventRecorded;
+
+    /// <summary>A structured event, exported as an OTLP log record named <c>dotcode.&lt;name&gt;</c>.</summary>
+    public static void Event(string name, params KeyValuePair<string, object?>[] attributes)
+    {
+        if (EventRecorded is not { } handler) return;
+        var traceContext = Activity.Current;
+        handler(new TelemetryEvent("dotcode." + name, DateTime.UtcNow, attributes, traceContext?.TraceId, traceContext?.SpanId));
+    }
+
+    /// <summary>A permission decision for a tool call: accept | reject, with where it came from.</summary>
+    public static void ToolDecision(string sessionId, string tool, string toolUseId, string trace, string? reason)
+    {
+        var (decision, source) = trace switch
+        {
+            "denied" => ("reject", reason is { } r && r.StartsWith("auto mode", StringComparison.Ordinal) ? "classifier" : reason is { } h && h.Contains("hook", StringComparison.OrdinalIgnoreCase) ? "hook" : "config"),
+            "rejected" => ("reject", "user"),
+            "blocked" => ("reject", "hook"),
+            "interrupted" => ("reject", "interrupt"),
+            "hook" => ("accept", "hook"),
+            "auto" => ("accept", "classifier"),
+            "sandbox" => ("accept", "sandbox"),
+            "mode" or "none" => ("accept", "mode"),
+            _ when trace.StartsWith("rule:", StringComparison.Ordinal) => ("accept", "config"),
+            _ when trace.StartsWith("user:", StringComparison.Ordinal) => ("accept", trace is "user:once" ? "user_temporary" : "user_permanent"),
+            _ => ("accept", trace),
+        };
+        Event("tool_decision", new("session.id", sessionId), new("tool_name", tool), new("tool_use_id", toolUseId), new("decision", decision), new("source", source));
+        if (decision == "reject" && source is "classifier" or "hook" or "config")
+            Event("safety_event", new("session.id", sessionId), new("kind", source switch { "classifier" => "blocked_by_classifier", "hook" => "blocked_by_hook", _ => "blocked_by_rule" }),
+                new("tool_name", tool), new("reason", reason is null ? "" : AuditLog.Redact(reason)));
+    }
 }
+
+public sealed record TelemetryEvent(string Name, DateTime TimeUtc, KeyValuePair<string, object?>[] Attributes, ActivityTraceId? TraceId, ActivitySpanId? SpanId);
 
 /// <summary>Resolved exporter configuration: settings "otel" block, then standard OTEL_* environment variables.</summary>
 public sealed record OtelConfig(string Endpoint, IReadOnlyDictionary<string, string> Headers, string ServiceName, bool LogPrompts)
@@ -74,6 +127,7 @@ public sealed class OtlpExporter : IAsyncDisposable
     private readonly ActivityListener _activityListener;
     private readonly MeterListener _meterListener;
     private readonly ConcurrentQueue<Activity> _spans = new();
+    private readonly ConcurrentQueue<TelemetryEvent> _events = new();
     private readonly ConcurrentDictionary<(string Name, string Attrs), MetricPoint> _metrics = new();
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _loop;
@@ -123,7 +177,13 @@ public sealed class OtlpExporter : IAsyncDisposable
         _meterListener.SetMeasurementEventCallback<long>((i, v, tags, _) => Record(i, v, tags, false));
         _meterListener.SetMeasurementEventCallback<double>((i, v, tags, _) => Record(i, v, tags, true));
         _meterListener.Start();
+        Telemetry.EventRecorded += OnEvent;
         _loop = Task.Run(LoopAsync);
+    }
+
+    private void OnEvent(TelemetryEvent e)
+    {
+        if (_events.Count < 10_000) _events.Enqueue(e);
     }
 
     private void Record(Instrument instrument, double value, ReadOnlySpan<KeyValuePair<string, object?>> tags, bool isDouble)
@@ -156,6 +216,7 @@ public sealed class OtlpExporter : IAsyncDisposable
             try { await Task.Delay(TimeSpan.FromSeconds(5), _cts.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) { break; }
             await ExportSpansAsync(CancellationToken.None).ConfigureAwait(false);
+            await ExportLogsAsync(CancellationToken.None).ConfigureAwait(false);
             if (++sinceMetrics >= 6) { sinceMetrics = 0; await ExportMetricsAsync(CancellationToken.None).ConfigureAwait(false); }
         }
     }
@@ -163,7 +224,54 @@ public sealed class OtlpExporter : IAsyncDisposable
     public async Task ExportAsync(CancellationToken ct)
     {
         await ExportSpansAsync(ct).ConfigureAwait(false);
+        await ExportLogsAsync(ct).ConfigureAwait(false);
         await ExportMetricsAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Events as OTLP log records (event.name + attributes, linked to the active span).</summary>
+    private async Task ExportLogsAsync(CancellationToken ct)
+    {
+        if (_events.IsEmpty) return;
+        var batch = new List<TelemetryEvent>();
+        while (batch.Count < 512 && _events.TryDequeue(out var e)) batch.Add(e);
+        await PostAsync("/v1/logs", ProviderHttp.JsonContent(w => WriteLogs(w, batch)), ct).ConfigureAwait(false);
+    }
+
+    internal void WriteLogs(Utf8JsonWriter w, IReadOnlyList<TelemetryEvent> batch)
+    {
+        w.WriteStartObject();
+        w.WriteStartArray("resourceLogs");
+        w.WriteStartObject();
+        WriteResource(w);
+        w.WriteStartArray("scopeLogs");
+        w.WriteStartObject();
+        w.WriteStartObject("scope"); w.WriteString("name", Telemetry.SourceName); w.WriteString("version", AppInfo.Version); w.WriteEndObject();
+        w.WriteStartArray("logRecords");
+        foreach (var e in batch)
+        {
+            w.WriteStartObject();
+            var t = UnixNanos(e.TimeUtc).ToString();
+            w.WriteString("timeUnixNano", t);
+            w.WriteString("observedTimeUnixNano", t);
+            w.WriteNumber("severityNumber", 9);
+            w.WriteString("severityText", "INFO");
+            w.WriteString("eventName", e.Name);
+            w.WriteStartObject("body"); w.WriteString("stringValue", e.Name); w.WriteEndObject();
+            w.WriteStartArray("attributes");
+            WriteAttr(w, "event.name", e.Name);
+            WriteAttr(w, "event.timestamp", e.TimeUtc.ToString("O"));
+            foreach (var a in e.Attributes) WriteAttr(w, a.Key, a.Value);
+            w.WriteEndArray();
+            if (e.TraceId is { } trace && trace != default) w.WriteString("traceId", trace.ToHexString());
+            if (e.SpanId is { } span && span != default) w.WriteString("spanId", span.ToHexString());
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+        w.WriteEndObject();
+        w.WriteEndArray();
+        w.WriteEndObject();
+        w.WriteEndArray();
+        w.WriteEndObject();
     }
 
     private static long UnixNanos(DateTime utc) => (utc.Ticks - DateTime.UnixEpoch.Ticks) * 100;
@@ -319,6 +427,7 @@ public sealed class OtlpExporter : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _cts.CancelAsync().ConfigureAwait(false);
+        Telemetry.EventRecorded -= OnEvent;
         try { await _loop.ConfigureAwait(false); } catch { }
         _meterListener.Dispose();
         _activityListener.Dispose();
