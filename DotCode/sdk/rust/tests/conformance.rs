@@ -251,11 +251,24 @@ fn connect_mode_over_websocket() {
         .spawn()
         .unwrap();
     let mut line = String::new();
-    BufReader::new(server.stderr.take().unwrap()).read_line(&mut line).unwrap();
-    let port = line.rsplit(':').next().unwrap().split_whitespace().next().unwrap().to_string();
+    BufReader::new(server.stderr.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let port = line
+        .rsplit(':')
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string();
     let url = format!("ws://127.0.0.1:{port}");
 
-    let wrong = Client::start(ClientOptions { url: Some(url.clone()), token: Some("wrong".into()), ..Default::default() });
+    let wrong = Client::start(ClientOptions {
+        url: Some(url.clone()),
+        token: Some("wrong".into()),
+        ..Default::default()
+    });
     assert!(wrong.is_err(), "a wrong token must be rejected");
 
     let client = Client::start(ClientOptions {
@@ -265,12 +278,19 @@ fn connect_mode_over_websocket() {
         ..Default::default()
     })
     .expect("connect");
-    let session = client.create_session(base(&dir, json!([{"text": "hello over websocket"}]))).unwrap();
-    let result = session.send_and_wait_timeout("hi", Duration::from_secs(60)).unwrap();
+    let session = client
+        .create_session(base(&dir, json!([{"text": "hello over websocket"}])))
+        .unwrap();
+    let result = session
+        .send_and_wait_timeout("hi", Duration::from_secs(60))
+        .unwrap();
     assert_eq!(result.result, "hello over websocket");
     drop(session);
     client.stop().unwrap();
-    assert!(server.try_wait().unwrap().is_none(), "stopping in connect mode leaves the server running");
+    assert!(
+        server.try_wait().unwrap().is_none(),
+        "stopping in connect mode leaves the server running"
+    );
     let _ = server.kill();
     let _ = server.wait();
 }

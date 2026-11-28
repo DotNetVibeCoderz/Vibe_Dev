@@ -2,9 +2,9 @@ use crate::config::SessionConfig;
 use crate::event::SessionEvent;
 use crate::session::{Session, SessionShared};
 use crate::types::{Error, ModelInfo, Result, SessionInfo, SessionMetadata};
+use crate::ws::{self, Incoming, Sink, StdioSink};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use crate::ws::{self, Incoming, Sink, StdioSink};
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -424,7 +424,7 @@ fn read_loop(inner: &Arc<Inner>, mut next: impl FnMut() -> Option<String>) {
             // Server → client request (permission, question, plan review, host tool): answered on a worker thread
             // so a slow handler never blocks event delivery.
             (Some(method), Some(id)) => {
-                let inner = Arc::clone(&inner);
+                let inner = Arc::clone(inner);
                 let method = method.to_string();
                 let id = id.clone();
                 let params = msg.get("params").cloned().unwrap_or(Value::Null);

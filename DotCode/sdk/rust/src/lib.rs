@@ -33,7 +33,6 @@
 //! # Ok::<(), dotcode_sdk::Error>(())
 //! ```
 
-mod ws;
 mod client;
 mod config;
 mod event;
@@ -41,6 +40,7 @@ pub mod handler;
 mod session;
 pub mod tool;
 mod types;
+mod ws;
 
 pub use client::{Client, ClientOptions, PROTOCOL_VERSION};
 pub use config::SessionConfig;

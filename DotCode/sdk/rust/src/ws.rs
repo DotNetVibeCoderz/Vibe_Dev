@@ -127,7 +127,9 @@ impl WsReader {
             }
             message.extend_from_slice(&data);
             if h[0] & 0x80 != 0 {
-                return Ok(Incoming::Text(String::from_utf8_lossy(&message).into_owned()));
+                return Ok(Incoming::Text(
+                    String::from_utf8_lossy(&message).into_owned(),
+                ));
             }
         }
     }
@@ -145,9 +147,21 @@ pub(crate) fn connect(url: &str, token: Option<&str>) -> Result<(WsSink, WsReade
             None => (rest, "/"),
         },
     };
-    let path = if path.starts_with('?') { format!("/{path}") } else { path.to_string() };
-    let addr = if authority.contains(':') { authority.to_string() } else { format!("{authority}:80") };
-    let fail = |why: String| Error::Spawn(format!("could not connect to the DotCode server at {url}: {why}"));
+    let path = if path.starts_with('?') {
+        format!("/{path}")
+    } else {
+        path.to_string()
+    };
+    let addr = if authority.contains(':') {
+        authority.to_string()
+    } else {
+        format!("{authority}:80")
+    };
+    let fail = |why: String| {
+        Error::Spawn(format!(
+            "could not connect to the DotCode server at {url}: {why}"
+        ))
+    };
     let mut stream = TcpStream::connect(&addr).map_err(|e| fail(e.to_string()))?;
     let key = base64(&random_bytes::<16>());
     let mut request = format!(
@@ -158,14 +172,22 @@ pub(crate) fn connect(url: &str, token: Option<&str>) -> Result<(WsSink, WsReade
         request.push_str(&format!("Authorization: Bearer {t}\r\n"));
     }
     request.push_str("\r\n");
-    stream.write_all(request.as_bytes()).map_err(|e| fail(e.to_string()))?;
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|e| fail(e.to_string()))?;
     let mut reader = BufReader::with_capacity(1 << 20, stream.try_clone().map_err(Error::Io)?);
     let mut status = String::new();
-    reader.read_line(&mut status).map_err(|e| fail(e.to_string()))?;
+    reader
+        .read_line(&mut status)
+        .map_err(|e| fail(e.to_string()))?;
     let mut accept = String::new();
     loop {
         let mut line = String::new();
-        if reader.read_line(&mut line).map_err(|e| fail(e.to_string()))? == 0 {
+        if reader
+            .read_line(&mut line)
+            .map_err(|e| fail(e.to_string()))?
+            == 0
+        {
             break;
         }
         let line = line.trim_end();
@@ -191,14 +213,25 @@ pub(crate) fn connect(url: &str, token: Option<&str>) -> Result<(WsSink, WsReade
     if accept != base64(&sha1(format!("{key}{GUID}").as_bytes())) {
         return Err(fail("invalid WebSocket handshake".into()));
     }
-    Ok((WsSink { stream, closed: false }, WsReader { reader }))
+    Ok((
+        WsSink {
+            stream,
+            closed: false,
+        },
+        WsReader { reader },
+    ))
 }
 
 fn random_bytes<const N: usize>() -> [u8; N] {
     let mut out = [0u8; N];
     for chunk in out.chunks_mut(8) {
         let mut h = RandomState::new().build_hasher();
-        h.write_u64(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0));
+        h.write_u64(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos() as u64)
+                .unwrap_or(0),
+        );
         let v = h.finish().to_le_bytes();
         chunk.copy_from_slice(&v[..chunk.len()]);
     }
@@ -207,14 +240,22 @@ fn random_bytes<const N: usize>() -> [u8; N] {
 
 fn base64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut s = String::with_capacity((data.len() + 2) / 3 * 4);
+    let mut s = String::with_capacity(data.len().div_ceil(3) * 4);
     for c in data.chunks(3) {
         let b = [c[0], *c.get(1).unwrap_or(&0), *c.get(2).unwrap_or(&0)];
         let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
         s.push(T[(n >> 18) as usize & 63] as char);
         s.push(T[(n >> 12) as usize & 63] as char);
-        s.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
-        s.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
+        s.push(if c.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        s.push(if c.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     s
 }
@@ -232,7 +273,12 @@ fn sha1(data: &[u8]) -> [u8; 20] {
     for block in msg.chunks(64) {
         let mut w = [0u32; 80];
         for i in 0..16 {
-            w[i] = u32::from_be_bytes([block[4 * i], block[4 * i + 1], block[4 * i + 2], block[4 * i + 3]]);
+            w[i] = u32::from_be_bytes([
+                block[4 * i],
+                block[4 * i + 1],
+                block[4 * i + 2],
+                block[4 * i + 3],
+            ]);
         }
         for i in 16..80 {
             w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
@@ -245,7 +291,12 @@ fn sha1(data: &[u8]) -> [u8; 20] {
                 40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDC),
                 _ => (b ^ c ^ d, 0xCA62C1D6),
             };
-            let t = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(*wi);
+            let t = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(*wi);
             e = d;
             d = c;
             c = b.rotate_left(30);
@@ -268,7 +319,9 @@ mod tests {
     #[test]
     fn handshake_accept_matches_rfc_6455_example() {
         // RFC 6455 §1.3: key "dGhlIHNhbXBsZSBub25jZQ==" → accept "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=".
-        let accept = super::base64(&super::sha1(format!("dGhlIHNhbXBsZSBub25jZQ=={}", super::GUID).as_bytes()));
+        let accept = super::base64(&super::sha1(
+            format!("dGhlIHNhbXBsZSBub25jZQ=={}", super::GUID).as_bytes(),
+        ));
         assert_eq!(accept, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
     }
 }
