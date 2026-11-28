@@ -1,5 +1,5 @@
 # JitPack builds the Java SDKs of this repository from tags.
-#   DotCode: tags dotcode-java-v*  → com.github.DotNetVibeCoderz:Vibe_Dev:dotcode-java-v0.2.0
+#   DotCode: tags dotcode-java-v*  → com.github.DotNetVibeCoderz:Vibe_Dev:dotcode-java-v0.3.0
 #   Marbots: tags marbots-java-v*  → com.github.DotNetVibeCoderz:Vibe_Dev:marbots-java-v0.1.0
 # (repository https://jitpack.io). JitPack's bundled Maven is too old for current plugins, so a pinned Maven is
 # downloaded first. $VERSION is the tag being built.

@@ -30,7 +30,7 @@ import (
 // ProtocolVersion is the DotCode agent protocol version implemented by this SDK.
 const ProtocolVersion = "1.0"
 
-const sdkVersion = "0.2.0"
+const sdkVersion = "0.3.0"
 
 // RPCError is a JSON-RPC error returned by the server.
 type RPCError struct {

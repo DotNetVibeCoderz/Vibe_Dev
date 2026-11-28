@@ -21,7 +21,7 @@ from .types import (
 )
 
 PROTOCOL_VERSION = "1.0"
-SDK_VERSION = "0.2.0"
+SDK_VERSION = "0.3.0"
 
 E = TypeVar("E")
 EventHandler = Callable[[SessionEvent], None]

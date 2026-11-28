@@ -39,7 +39,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class DotCodeClient implements AutoCloseable {
     public static final String PROTOCOL_VERSION = "1.0";
-    static final String SDK_VERSION = "0.2.0";
+    static final String SDK_VERSION = "0.3.0";
 
     /** JSON-RPC error returned by the server. */
     public static final class RpcException extends RuntimeException {

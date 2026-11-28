@@ -17,7 +17,7 @@ dotcode serve ─► Engine ─► any LLM provider
 | TypeScript / JavaScript | `dotcode-sdk` (npm) | [`sdk/typescript`](../../sdk/typescript) |
 | Python | `dotcode-sdk` (PyPI) | [`sdk/python`](../../sdk/python) |
 | Go | `github.com/DotNetVibeCoderz/Vibe_Dev/DotCode/sdk/go` | [`sdk/go`](../../sdk/go) |
-| Java (17+) | `com.github.DotNetVibeCoderz:Vibe_Dev:dotcode-java-v0.2.0` (JitPack) | [`sdk/java`](../../sdk/java) |
+| Java (17+) | `com.github.DotNetVibeCoderz:Vibe_Dev:dotcode-java-v0.3.0` (JitPack) | [`sdk/java`](../../sdk/java) |
 | Rust | [`dotcode-sdk`](https://crates.io/crates/dotcode-sdk) (crates.io) | [`sdk/rust`](../../sdk/rust) |
 
 The spawned server is found via `cliPath`, `DOTCODE_CLI_PATH`, or `dotcode` on `PATH` (a `.dll` path is started with `dotnet`).

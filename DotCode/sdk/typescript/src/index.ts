@@ -36,7 +36,7 @@ export { JsonRpcError } from "./jsonrpc.js";
 export type { MessageTransport } from "./jsonrpc.js";
 
 export const PROTOCOL_VERSION = "1.0";
-const SDK_VERSION = "0.2.0";
+const SDK_VERSION = "0.3.0";
 
 export interface ClientOptions {
   /** Path to the dotcode executable (or dotcode.dll). Defaults to $DOTCODE_CLI_PATH or "dotcode" on PATH. */
