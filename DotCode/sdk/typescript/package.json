@@ -37,7 +37,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/DotNetVibeCoderz/Vibe_Dev.git",
+    "url": "git+https://github.com/DotNetVibeCoderz/Vibe_Dev.git",
     "directory": "DotCode/sdk/typescript"
   },
   "engines": {
