@@ -94,6 +94,7 @@ public static class TextWidth
         var limit = width - Of(ellipsis);
         var i = 0;
         var hasEscape = false;
+        var linkOpen = false;
         while (i < text.Length)
         {
             var c = text[i];
@@ -102,6 +103,7 @@ public static class TextWidth
                 var end = SkipEscape(text, i);
                 sb.Append(text, i, end - i);
                 hasEscape = true;
+                if (LinkState(text, i, end) is { } open) linkOpen = open;
                 i = end;
                 continue;
             }
@@ -113,9 +115,22 @@ public static class TextWidth
             w += cw;
             i += len;
         }
+        if (linkOpen) sb.Append(LinkClose);
         sb.Append(ellipsis);
         if (hasEscape) sb.Append(Ansi.Reset);
         return sb.ToString();
+    }
+
+    private const string LinkClose = "\u001b]8;;\u001b\\";
+
+    /// <summary>For an escape sequence text[start..end]: true = opens an OSC 8 link, false = closes one, null = other.</summary>
+    private static bool? LinkState(string text, int start, int end)
+    {
+        if (end - start < 5 || text[start + 1] != ']' || text[start + 2] != '8' || text[start + 3] != ';') return null;
+        var uriStart = text.IndexOf(';', start + 4);
+        if (uriStart < 0 || uriStart >= end) return null;
+        var terminator = text[end - 1] == '\u0007' ? end - 1 : end - 2;
+        return terminator > uriStart + 1;
     }
 
     /// <summary>Word-wraps styled text to a display width. ANSI state is carried across wrapped lines.</summary>
@@ -129,6 +144,7 @@ public static class TextWidth
             var line = new StringBuilder();
             var lineWidth = 0;
             var activeStyle = new StringBuilder();
+            string? activeLink = null;
             var i = 0;
             var lastBreakPos = -1;
             var lastBreakWidth = 0;
@@ -142,6 +158,7 @@ public static class TextWidth
                     var seq = rawLine[i..end];
                     line.Append(seq);
                     if (seq == Ansi.Reset) activeStyle.Clear(); else if (seq.EndsWith('m')) activeStyle.Append(seq);
+                    if (LinkState(rawLine, i, end) is { } open) activeLink = open ? seq : null;
                     i = end;
                     continue;
                 }
@@ -156,14 +173,15 @@ public static class TextWidth
                     {
                         emitted = line.ToString(0, lastBreakPos);
                         carry = line.ToString(lastBreakPos, line.Length - lastBreakPos).TrimStart(' ');
-                        result.Add(emitted + (activeStyle.Length > 0 || lastBreakStyle.Length > 0 ? Ansi.Reset : ""));
-                        line.Clear().Append(lastBreakStyle).Append(carry);
+                        // A link that spans the break is closed on this row and reopened on the next.
+                        result.Add(emitted + (activeLink is not null ? LinkClose : "") + (activeStyle.Length > 0 || lastBreakStyle.Length > 0 ? Ansi.Reset : ""));
+                        line.Clear().Append(lastBreakStyle).Append(activeLink is not null && !carry.Contains(activeLink, StringComparison.Ordinal) ? activeLink : "").Append(carry);
                         lineWidth = Of(carry);
                     }
                     else
                     {
-                        result.Add(line + (activeStyle.Length > 0 ? Ansi.Reset : ""));
-                        line.Clear().Append(activeStyle);
+                        result.Add(line + (activeLink is not null ? LinkClose : "") + (activeStyle.Length > 0 ? Ansi.Reset : ""));
+                        line.Clear().Append(activeStyle).Append(activeLink ?? "");
                         lineWidth = 0;
                     }
                     lastBreakPos = -1;

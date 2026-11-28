@@ -99,6 +99,49 @@ public sealed partial class Theme
     public bool ReducedMotion { get; set; }
     public bool Ascii => Glyphs.Mascot == "ascii";
 
+    /// <summary>Directory relative file paths are resolved against for OSC 8 file links; null = file links off.</summary>
+    public string? FileLinkBase { get; set; }
+    /// <summary>Wrap width cap for assistant prose (tui.maxProseWidth).</summary>
+    public int? MaxProseWidth { get; set; }
+
+    /// <summary>Wraps <paramref name="styled"/> in an OSC 8 link to <paramref name="path"/> when file links are on and
+    /// the path (optionally with a <c>:line[:col]</c> suffix) names an existing file or directory.</summary>
+    public string FileLink(string styled, string path)
+    {
+        if (FileLinkBase is null || !LooksLikePath(path)) return styled;
+        // Streaming re-renders the same text every frame: remember lookups (bounded).
+        var key = FileLinkBase + "\u0000" + path;
+        if (!_fileUris.TryGetValue(key, out var uri))
+        {
+            if (_fileUris.Count > 4000) _fileUris.Clear();
+            _fileUris[key] = uri = FileUri(path, FileLinkBase);
+        }
+        return uri is null ? styled : Ansi.Link(styled, uri);
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string?> _fileUris = new(StringComparer.Ordinal);
+
+    /// <summary>Cheap filter before touching the file system: a path has a separator or an extension and no spaces or
+    /// call parentheses (so <c>foo()</c> or <c>npm install</c> never hit the disk).</summary>
+    public static bool LooksLikePath(string s) =>
+        s.Length is > 1 and < 400 && s.IndexOfAny([' ', '(', ')', '{', '}', '=', ',', ';']) < 0
+        && (s.Contains('/') || s.Contains('\\') || (s.LastIndexOf('.') is var dot && dot > 0 && dot < s.Length - 1));
+
+    public static string? FileUri(string path, string baseDir)
+    {
+        path = path.Trim().Trim('"', '\'', '`');
+        if (path.Length is 0 or > 400 || path.Contains("://", StringComparison.Ordinal) || path.IndexOfAny(['\n', '*', '?', '<', '>', '|']) >= 0) return null;
+        var m = System.Text.RegularExpressions.Regex.Match(path, @":\d+(:\d+)?$");
+        if (m.Success && m.Index > 1) path = path[..m.Index];
+        try
+        {
+            if (path.StartsWith('~')) path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), path.TrimStart('~', '/', '\\'));
+            var full = Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(baseDir, path));
+            return File.Exists(full) || Directory.Exists(full) ? new Uri(full).AbsoluteUri : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or UriFormatException) { return null; }
+    }
+
     // ---- styling helpers ----
     public string C(string text, Rgb color) => Ansi.Color(text, color);
     public string B(string text) => Ansi.Styled(text, Ansi.Bold);

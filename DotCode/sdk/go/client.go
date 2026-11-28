@@ -15,12 +15,10 @@
 package dotcode
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -55,6 +53,11 @@ type ClientOptions struct {
 	Cwd string
 	// Env adds environment variables for the server process.
 	Env map[string]string
+	// URL connects to an already running `dotcode serve --port <n>` (e.g. "ws://127.0.0.1:8765") instead of
+	// starting one. CLIPath, CLIArgs and Env are then ignored, and Stop only closes the connection.
+	URL string
+	// Token is the server's bearer token (`--token`); defaults to $DOTCODE_SERVER_TOKEN.
+	Token string
 }
 
 // Client owns the server process and its sessions.
@@ -63,7 +66,7 @@ type Client struct {
 
 	startMu  sync.Mutex
 	cmd      *exec.Cmd
-	stdin    io.WriteCloser
+	conn     msgConn
 	done     chan struct{}
 	writeMu  sync.Mutex
 	nextID   atomic.Int64
@@ -101,12 +104,27 @@ func NewClient(opts *ClientOptions) *Client {
 	return c
 }
 
-// Start launches `dotcode serve` and performs the protocol handshake.
+// Start launches `dotcode serve` (or connects to ClientOptions.URL) and performs the protocol handshake.
 func (c *Client) Start(ctx context.Context) error {
 	c.startMu.Lock()
 	defer c.startMu.Unlock()
-	if c.cmd != nil {
+	if c.conn != nil {
 		return nil
+	}
+	if c.opts.URL != "" {
+		token := c.opts.Token
+		if token == "" {
+			token = os.Getenv("DOTCODE_SERVER_TOKEN")
+		}
+		conn, err := dialWebSocket(c.opts.URL, token)
+		if err != nil {
+			return err
+		}
+		c.writeMu.Lock()
+		c.conn, c.done = conn, make(chan struct{})
+		c.writeMu.Unlock()
+		go c.readLoop(conn)
+		return c.handshake(ctx)
 	}
 	cli := c.opts.CLIPath
 	if cli == "" {
@@ -138,15 +156,21 @@ func (c *Client) Start(ctx context.Context) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("dotcode: could not start %q (install the DotCode CLI or set DOTCODE_CLI_PATH): %w", cli, err)
 	}
-	c.cmd, c.stdin, c.done = cmd, stdin, make(chan struct{})
-	go c.readLoop(stdout)
+	conn := newStdioConn(stdin, stdout)
+	c.writeMu.Lock()
+	c.cmd, c.conn, c.done = cmd, conn, make(chan struct{})
+	c.writeMu.Unlock()
+	go c.readLoop(conn)
+	return c.handshake(ctx)
+}
 
+func (c *Client) handshake(ctx context.Context) error {
 	var init struct {
 		ServerInfo struct {
 			Version string `json:"version"`
 		} `json:"serverInfo"`
 	}
-	err = c.call(ctx, "initialize", map[string]any{
+	err := c.call(ctx, "initialize", map[string]any{
 		"protocolVersion": ProtocolVersion,
 		"clientInfo":      map[string]string{"name": "dotcode-sdk-go", "version": sdkVersion},
 		"capabilities":    map[string]bool{"permissions": true, "questions": true},
@@ -159,14 +183,12 @@ func (c *Client) Start(ctx context.Context) error {
 	return nil
 }
 
-func (c *Client) readLoop(r io.Reader) {
+func (c *Client) readLoop(conn msgConn) {
 	defer close(c.done)
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 1024*1024), 64*1024*1024)
-	for scanner.Scan() {
-		line := scanner.Bytes()
-		if len(strings.TrimSpace(string(line))) == 0 {
-			continue
+	for {
+		line, err := conn.Recv()
+		if err != nil {
+			break
 		}
 		var msg rpcMessage
 		if json.Unmarshal(line, &msg) != nil {
@@ -228,11 +250,10 @@ func (c *Client) write(v any) error {
 	}
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	if c.stdin == nil {
+	if c.conn == nil {
 		return ErrNotStarted
 	}
-	_, err = c.stdin.Write(append(data, '\n'))
-	return err
+	return c.conn.Send(data)
 }
 
 func (c *Client) call(ctx context.Context, method string, params any, out any) error {
@@ -368,17 +389,23 @@ func (c *Client) Ping(ctx context.Context) error {
 	return c.call(ctx, "ping", map[string]any{}, nil)
 }
 
-// Stop shuts the server down gracefully.
+// Stop shuts the server down gracefully (in connect mode it only closes the connection).
 func (c *Client) Stop() error {
 	c.startMu.Lock()
 	defer c.startMu.Unlock()
+	if c.conn == nil {
+		return nil
+	}
 	if c.cmd == nil {
+		_ = c.conn.Close()
+		<-c.done
+		c.reset()
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
 	_ = c.call(ctx, "shutdown", map[string]any{}, nil)
-	_ = c.stdin.Close()
+	_ = c.conn.Close()
 	select {
 	case <-c.done:
 	case <-time.After(3 * time.Second):
@@ -398,6 +425,10 @@ func (c *Client) ForceStop() {
 
 func (c *Client) kill() {
 	if c.cmd == nil {
+		if c.conn != nil {
+			_ = c.conn.Close()
+			c.reset()
+		}
 		return
 	}
 	_ = c.cmd.Process.Kill()
@@ -407,7 +438,7 @@ func (c *Client) kill() {
 
 func (c *Client) reset() {
 	c.writeMu.Lock()
-	c.cmd, c.stdin = nil, nil
+	c.cmd, c.conn = nil, nil
 	c.writeMu.Unlock()
 	c.sessMu.Lock()
 	c.sessions = map[string]*Session{}

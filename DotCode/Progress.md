@@ -1,6 +1,6 @@
 # DotCode — Progress / Progres
 
-*Last updated: 2026-11-28 · v0.4.0 released, v0.5 done (unreleased), v0.6 in progress* — Legend: ✅ done · 🟡 partial · ⏳ planned
+*Last updated: 2026-11-28 · v0.4.0 released, v0.5–v0.8 done (unreleased)* — Legend: ✅ done · 🟡 partial · ⏳ planned
 
 > 🇮🇩 Dokumen ini melacak progres implementasi terhadap requirement ([requirements.md](requirements.md)) dan desain ([solution-design.md](solution-design.md)). Rencana ke depan ada di [PLAN.md](PLAN.md).
 
@@ -115,7 +115,7 @@ Plan in [PLAN.md](PLAN.md#v06--background-work--automation-closes-m5).
 | Unattended retry | ✅ | 429/529 after normal retries and fallbacks: keep waiting (Retry-After, 5 s–5 min per wait) up to `unattendedRetryMaxMinutes` (60); default on in `-p`/`serve`, off in the TUI |
 | `/code-review` | ✅ | Engine built-in prompt (TUI, `-p`, SDKs): levels low/medium/high (0/2/4 parallel read-only subagents), PR#/branch/path targets, verification pass, `--fix`, `--comment`; `/init`, `/review`, `/security-review` moved to the engine too, so they now expand in `-p` as well |
 | More hook events, `mcp_tool` hooks | ✅ | 24 events: + `InstructionsLoaded`, `CwdChanged`, `FileChanged`, `ConfigChange` (file watchers, debounced), `WorktreeCreate`/`WorktreeRemove`, `TaskCreated`/`TaskCompleted` (can refuse), `PreSkillShellCommand` (can skip); `mcp_tool` hook type calls a connected MCP server's tool |
-| Workflows | ⏳ | Moved to v0.7 (designed there; built in v0.8) |
+| Workflows | ✅ | Moved to v0.7 and built there |
 
 Verified: 161 xUnit tests (+18 in `BackgroundTests`, 7 in `HookEventTests`, 6 in `BuiltinPromptTests`, 3 in `UnattendedRetryTests`), all six SDKs' tests, NativeAOT win-x64 publish with zero warnings and a `-p` smoke run that waits for a background shell.
 
@@ -167,3 +167,17 @@ Verified: 198 xUnit tests (+4 `DiagnosticsTests`, 3 `ElicitationTests`, 17 `Plug
 - Session list compared role case-sensitively ("(no prompt)" in Recent activity).
 - ANSI themes leaked 16-color mode into other themes' previews.
 - Long plans overflowed the plan dialog → height-capped, scrollable.
+
+## v0.8 — SDK connect mode, network allowlist, TUI links (2026-11-28)
+
+Plan in [PLAN.md](PLAN.md#v08--sdk-connect-mode-network-allowlist-tui-links).
+
+| Item | Status | Notes |
+|---|---|---|
+| SDK connect mode | ✅ | `url` + `token` (TypeScript, Python, Rust), `URL`/`Token` (Go), `setUrl`/`setToken` (Java); .NET already had `ClientMode.Connect`. Stopping only closes the connection. Hand-written RFC 6455 clients in Python (asyncio), Go and Rust (incl. SHA-1/base64 for the handshake), the WHATWG `WebSocket` in Node 22+, `java.net.http.WebSocket` in Java, so no new dependencies. Each SDK's conformance suite starts `serve --port 0 --token`, checks that a wrong token is refused, and runs a turn |
+| `serve --port 0` | ✅ | Picks a free port and prints the real one (it used to fall back to stdio) |
+| `sandbox.allowedDomains` | ✅ | `NetworkProxy`: loopback proxy for `CONNECT` and absolute `http://`, refused before any connection is made; `example.com` / `*.example.com` / `*`; sandboxed shells get `HTTP(S)_PROXY`/`ALL_PROXY`/`NO_PROXY`; the Seatbelt profile blocks direct connections; a blocked host is named in the tool result; `/doctor` warns about lists that do nothing. Linux/Windows filter proxy-aware programs only |
+| TUI file links | ✅ | OSC 8 links for existing files in tool headers (`Read(src/app.cs)`) and inline code (`src/app.cs:12`), cached lookups; truncation and wrapping close and reopen links; `tui.fileLinks` (default on, off for NO_COLOR/TERM=dumb) |
+| `tui.maxProseWidth` | ✅ | Caps the wrap width of assistant prose |
+
+Verified: 225 xUnit tests (+14: `SandboxTests` domain patterns/proxy/env, `DiagnosticsTests` allowlist checks, `TuiTests` links/wrapping/prose width, .NET connect mode), all six SDKs' tests including a new connect-mode test each (Python also mypy --strict; Rust also an RFC 6455 handshake vector), NativeAOT win-x64 publish with zero warnings, and AOT smoke runs of `serve --port 0` and a sandboxed `curl` (allowed host 200, blocked host 403 with the hint).

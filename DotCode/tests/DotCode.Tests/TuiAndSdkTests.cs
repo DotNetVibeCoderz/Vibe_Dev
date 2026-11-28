@@ -29,6 +29,57 @@ public sealed class TuiTests
     public void Truncate_adds_ellipsis() => Assert.Equal("abc…", TextWidth.Truncate("abcdefgh", 4));
 
     [Fact]
+    public void File_paths_become_osc8_links_only_for_existing_files()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "dc-links-" + Guid.NewGuid().ToString("n")[..8]);
+        Directory.CreateDirectory(Path.Combine(dir, "src"));
+        File.WriteAllText(Path.Combine(dir, "src", "app.cs"), "");
+        try
+        {
+            var theme = Theme.Dark();
+            theme.FileLinkBase = dir;
+            var uri = new Uri(Path.Combine(dir, "src", "app.cs")).AbsoluteUri;
+            var line = Markdown.Render("See `src/app.cs:12`, not `src/missing.cs` or `foo()`.", 80, theme)[0];
+            Assert.Contains($"\u001b]8;;{uri}\u001b\\", line);
+            Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(line, "\u001b\\]8;;file:"));
+            Assert.Equal("See src/app.cs:12, not src/missing.cs or foo().", Ansi.Strip(line));
+
+            var header = new Blocks(theme).ToolHeader("Read(src/app.cs)", ToolState.Success, 80);
+            Assert.Contains(uri, header);
+            // Truncating inside a link closes it, so it can't run into the rest of the screen.
+            var cut = new Blocks(theme).ToolHeader("Read(src/app.cs)", ToolState.Success, 10);
+            Assert.EndsWith("\u001b]8;;\u001b\\…" + Ansi.Reset, cut);
+
+            theme.FileLinkBase = null;                                    // tui.fileLinks: false
+            Assert.DoesNotContain("\u001b]8", Markdown.Render("`src/app.cs`", 80, theme)[0]);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Wrapped_links_are_closed_and_reopened_on_each_row()
+    {
+        var link = Ansi.Link(string.Join(' ', Enumerable.Repeat("word", 12)), "https://example.com");
+        var lines = TextWidth.Wrap(link, 20);
+        Assert.True(lines.Count > 1);
+        Assert.All(lines, l =>
+        {
+            Assert.StartsWith("\u001b]8;;https://example.com", l);
+            Assert.Contains("\u001b]8;;\u001b\\", l);
+        });
+    }
+
+    [Fact]
+    public void Max_prose_width_caps_assistant_text()
+    {
+        var theme = Theme.Dark();
+        theme.MaxProseWidth = 40;
+        var lines = new Blocks(theme).Assistant(string.Join(' ', Enumerable.Repeat("prose", 40)), 120);
+        Assert.All(lines, l => Assert.True(TextWidth.Of(l) <= 42, l));
+        Assert.True(lines.Count > 3);
+    }
+
+    [Fact]
     public void Markdown_renders_headings_lists_code_and_tables()
     {
         var md = "# Title\n\nSome **bold** and `code`.\n\n- one\n- two\n\n```cs\nvar x = 1; // c\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |";
@@ -196,6 +247,39 @@ public sealed class SdkConformanceTests : IDisposable
         Assert.Equal("written", turn.ResultText);
         Assert.Equal(["Write"], asked);
         Assert.Equal("from dotnet", File.ReadAllText(target));
+    }
+
+    [Fact]
+    public async Task Connect_mode_talks_to_a_running_server_over_websocket()
+    {
+        var cli = FindCli();
+        if (cli is null) return;
+        var psi = new System.Diagnostics.ProcessStartInfo("dotnet") { RedirectStandardError = true, RedirectStandardInput = true, RedirectStandardOutput = true, WorkingDirectory = _dir };
+        foreach (var a in new[] { cli, "serve", "--port", "0", "--token", "s3cret" }) psi.ArgumentList.Add(a);
+        psi.Environment["DOTCODE_CONFIG_DIR"] = Path.Combine(_dir, ".cfg");
+        using var server = System.Diagnostics.Process.Start(psi)!;
+        try
+        {
+            var line = await server.StandardError.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30));
+            var url = System.Text.RegularExpressions.Regex.Match(line ?? "", @"ws://127\.0\.0\.1:\d+").Value;
+            Assert.NotEmpty(url);
+
+            await using (var wrong = new DotCodeClient(new DotCodeClientOptions { Mode = ClientMode.Connect, ServerUrl = new Uri(url), Token = "wrong" }))
+                await Assert.ThrowsAnyAsync<Exception>(() => wrong.StartAsync());
+
+            var events = new List<AgentEvent>();
+            await using (var client = new DotCodeClient(new DotCodeClientOptions { Mode = ClientMode.Connect, ServerUrl = new Uri(url), Token = "s3cret", Cwd = _dir }))
+            {
+                await using var session = await client.CreateSessionAsync(Config(events));
+                var result = await session.SendAndWaitAsync("weather?");
+                Assert.Equal("It is rainy in Bogor.", result.Result);
+            }
+            Assert.False(server.HasExited, "closing a Connect-mode client leaves the server running");
+        }
+        finally
+        {
+            server.Kill(true);
+        }
     }
 
     private static string? FindCli()

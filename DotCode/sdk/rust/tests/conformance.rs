@@ -227,3 +227,50 @@ fn invalid_arguments_are_reported_to_the_model() {
         "tool error not reported"
     );
 }
+
+#[test]
+fn connect_mode_over_websocket() {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+    let Some(cli) = cli_path() else { return };
+    let dir = temp_dir("ws");
+    let mut command = if cli.to_lowercase().ends_with(".dll") {
+        let mut c = Command::new("dotnet");
+        c.arg(&cli);
+        c
+    } else {
+        Command::new(&cli)
+    };
+    let mut server = command
+        .args(["serve", "--port", "0", "--token", "s3cret"])
+        .current_dir(&dir)
+        .env("DOTCODE_CONFIG_DIR", dir.join(".cfg"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(server.stderr.take().unwrap()).read_line(&mut line).unwrap();
+    let port = line.rsplit(':').next().unwrap().split_whitespace().next().unwrap().to_string();
+    let url = format!("ws://127.0.0.1:{port}");
+
+    let wrong = Client::start(ClientOptions { url: Some(url.clone()), token: Some("wrong".into()), ..Default::default() });
+    assert!(wrong.is_err(), "a wrong token must be rejected");
+
+    let client = Client::start(ClientOptions {
+        url: Some(url),
+        token: Some("s3cret".into()),
+        cwd: Some(dir.clone()),
+        ..Default::default()
+    })
+    .expect("connect");
+    let session = client.create_session(base(&dir, json!([{"text": "hello over websocket"}]))).unwrap();
+    let result = session.send_and_wait_timeout("hi", Duration::from_secs(60)).unwrap();
+    assert_eq!(result.result, "hello over websocket");
+    drop(session);
+    client.stop().unwrap();
+    assert!(server.try_wait().unwrap().is_none(), "stopping in connect mode leaves the server running");
+    let _ = server.kill();
+    let _ = server.wait();
+}

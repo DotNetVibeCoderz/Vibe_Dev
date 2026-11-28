@@ -63,7 +63,9 @@ For migration, DotCode also reads Claude Code's project `.claude/settings*.json`
     "showTips": true,
     "vim": false,                            // vim keybindings in the prompt (/vim)
     "language": "en",                        // UI language: en | id | auto
-    "notifications": "bell"                  // bell | osc9 | osc777 | off
+    "notifications": "bell",                 // bell | osc9 | osc777 | off
+    "fileLinks": true,                       // clickable file paths (OSC 8) in tool headers and `inline code`
+    "maxProseWidth": 100                     // wrap assistant text at this width on wide terminals (unset = full width)
   },
   "spinnerVerbs": ["Brewing", "Compiling"],  // custom spinner verbs
   "statusLine": { "type": "command", "command": "~/.dotcode/statusline.sh" },
@@ -89,7 +91,7 @@ For migration, DotCode also reads Claude Code's project `.claude/settings*.json`
   "webSearch": { "provider": "tavily", "apiKey": "${env:TAVILY_API_KEY}" },
   "audit": { "enabled": true, "path": "~/.dotcode/audit/audit.jsonl", "includePrompts": false },   // see observability.md
   "otel": { "enabled": true, "endpoint": "http://localhost:4318", "headers": {}, "serviceName": "dotcode" },
-  "sandbox": { "enabled": true, "network": "allow", "allowWrite": [], "excludedCommands": ["docker"] },   // see permissions.md
+  "sandbox": { "enabled": true, "network": "allow", "allowedDomains": ["github.com"], "allowWrite": [], "excludedCommands": ["docker"] },   // see permissions.md
   "lsp": { "diagnosticsAfterEdit": true, "servers": { "zig": { "command": "zls", "extensions": [".zig"] } } }   // see tools.md
 }
 ```

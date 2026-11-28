@@ -115,6 +115,9 @@ public sealed class SandboxSettings
     public List<string>? DenyRead { get; set; }
     /// <summary>allow (default) | deny — outbound network from sandboxed commands.</summary>
     public string? Network { get; set; }
+    /// <summary>Only these hosts are reachable from sandboxed commands (through a local proxy): <c>example.com</c>,
+    /// <c>*.example.com</c> (subdomains). Unset = no domain filtering; ignored when <see cref="Network"/> is deny.</summary>
+    public List<string>? AllowedDomains { get; set; }
     /// <summary>Command prefixes that always run outside the sandbox (and therefore follow normal permission rules).</summary>
     public List<string>? ExcludedCommands { get; set; }
     /// <summary>Windows Job Object limits.</summary>
@@ -242,6 +245,10 @@ public sealed class TuiSettings
     public string? Language { get; set; }
     /// <summary>bell | osc9 | osc777 | off — when DotCode needs input or finishes a long turn. Default bell.</summary>
     public string? Notifications { get; set; }
+    /// <summary>Make file paths in tool headers and inline code clickable (OSC 8 hyperlinks). Default true.</summary>
+    public bool? FileLinks { get; set; }
+    /// <summary>Wrap assistant prose at this many columns on wide terminals (code blocks and tables too). Unset = full width.</summary>
+    public int? MaxProseWidth { get; set; }
 }
 
 public sealed class StatusLineSettings

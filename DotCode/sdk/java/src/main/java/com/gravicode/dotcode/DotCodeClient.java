@@ -5,7 +5,11 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CompletionStage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +57,7 @@ public final class DotCodeClient implements AutoCloseable {
     private volatile OutputStream stdin;
     private CompletableFuture<Void> started;
     private final Object writeLock = new Object();
+    private volatile WebSocket ws;
     private final AtomicLong nextId = new AtomicLong();
     private final Map<Long, CompletableFuture<Object>> pending = new ConcurrentHashMap<>();
     final Map<String, DotCodeSession> sessions = new ConcurrentHashMap<>();
@@ -74,6 +79,26 @@ public final class DotCodeClient implements AutoCloseable {
     /** Starts the server and performs the protocol handshake (other methods call it lazily). */
     public synchronized CompletableFuture<Void> start() {
         if (started != null) return started;
+        if (options.url != null) {
+            String token = options.token != null ? options.token : System.getenv("DOTCODE_SERVER_TOKEN");
+            WebSocket.Builder b = HttpClient.newHttpClient().newWebSocketBuilder();
+            if (token != null && !token.isEmpty()) b.header("Authorization", "Bearer " + token);
+            CompletableFuture<Void> connected;
+            try {
+                connected = b.buildAsync(URI.create(options.url), new Listener()).thenAccept(socket -> {
+                    synchronized (writeLock) { ws = socket; }
+                });
+            } catch (IllegalArgumentException e) {
+                return CompletableFuture.failedFuture(e);
+            }
+            started = connected
+                    .exceptionally(e -> {
+                        throw new CompletionException(new IOException("Could not connect to the DotCode server at " + options.url
+                                + " (is it running, and is the token right?)", e));
+                    })
+                    .thenCompose(v -> handshake());
+            return started;
+        }
         String cli = options.cliPath != null ? options.cliPath : System.getenv().getOrDefault("DOTCODE_CLI_PATH", "dotcode");
         List<String> cmd = new ArrayList<>();
         if (cli.toLowerCase().endsWith(".dll")) cmd.add("dotnet");
@@ -92,14 +117,44 @@ public final class DotCodeClient implements AutoCloseable {
         Thread reader = new Thread(this::readLoop, "dotcode-reader");
         reader.setDaemon(true);
         reader.start();
-        started = callAsync("initialize", Wire.map(
+        started = handshake();
+        return started;
+    }
+
+    private CompletableFuture<Void> handshake() {
+        return callAsync("initialize", Wire.map(
                 "protocolVersion", PROTOCOL_VERSION,
                 "clientInfo", Wire.map("name", "dotcode-sdk-java", "version", SDK_VERSION),
                 "capabilities", Wire.map("permissions", true, "questions", true)))
                 .thenAccept(r -> {
                     if (r instanceof Map<?, ?> m && m.get("serverInfo") instanceof Map<?, ?> info) serverVersion = String.valueOf(info.get("version"));
                 });
-        return started;
+    }
+
+    /** Receives WebSocket text frames (one JSON-RPC message each, possibly split into parts). */
+    private final class Listener implements WebSocket.Listener {
+        private final StringBuilder buffer = new StringBuilder();
+
+        @Override
+        public CompletionStage<?> onText(WebSocket socket, CharSequence data, boolean last) {
+            buffer.append(data);
+            if (last) {
+                String msg = buffer.toString();
+                buffer.setLength(0);
+                handleLine(msg);
+            }
+            socket.request(1);
+            return null;
+        }
+
+        @Override
+        public CompletionStage<?> onClose(WebSocket socket, int statusCode, String reason) {
+            failPending();
+            return null;
+        }
+
+        @Override
+        public void onError(WebSocket socket, Throwable error) { failPending(); }
     }
 
     /** Creates a session. Without an {@code onPermissionRequest} handler it is deny-by-default. */
@@ -182,8 +237,17 @@ public final class DotCodeClient implements AutoCloseable {
     }
 
     private void write(Map<String, Object> msg) {
-        byte[] bytes = (Json.write(msg) + "\n").getBytes(StandardCharsets.UTF_8);
+        String text = Json.write(msg);
         synchronized (writeLock) {
+            if (ws != null) {
+                try {
+                    ws.sendText(text, true).join();
+                } catch (CompletionException e) {
+                    throw new UncheckedIOException("DotCode server connection lost", new IOException(e.getCause()));
+                }
+                return;
+            }
+            byte[] bytes = (text + "\n").getBytes(StandardCharsets.UTF_8);
             if (stdin == null) throw new IllegalStateException("DotCode client not started");
             try {
                 stdin.write(bytes);
@@ -198,33 +262,40 @@ public final class DotCodeClient implements AutoCloseable {
     private void readLoop() {
         try (BufferedReader r = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
-            while ((line = r.readLine()) != null) {
-                if (line.isBlank()) continue;
-                Map<String, Object> msg;
-                try { msg = Json.parseObject(line); } catch (RuntimeException e) { continue; }
-                Object method = msg.get("method");
-                Object id = msg.get("id");
-                if (method == null && id instanceof Number n) {
-                    CompletableFuture<Object> f = pending.remove(n.longValue());
-                    if (f == null) continue;
-                    if (msg.get("error") instanceof Map<?, ?> err)
-                        f.completeExceptionally(new RpcException(((Number) err.get("code")).intValue(), String.valueOf(err.get("message"))));
-                    else f.complete(msg.get("result"));
-                    continue;
-                }
-                Map<String, Object> params = msg.get("params") instanceof Map<?, ?> p ? (Map<String, Object>) p : Map.of();
-                if (id == null) {
-                    if ("session.event".equals(method) && params.get("event") instanceof Map<?, ?> ev)
-                        onEvent(Wire.str(params, "sessionId"), SessionEvent.fromWire((Map<String, Object>) ev));
-                    continue;
-                }
-                callbacks.submit(() -> answer(id, String.valueOf(method), params));
-            }
+            while ((line = r.readLine()) != null) handleLine(line);
         } catch (IOException ignored) {
         } finally {
-            for (CompletableFuture<Object> f : pending.values()) f.completeExceptionally(new RpcException(-32000, "server connection closed"));
-            pending.clear();
+            failPending();
         }
+    }
+
+    private void failPending() {
+        for (CompletableFuture<Object> f : pending.values()) f.completeExceptionally(new RpcException(-32000, "server connection closed"));
+        pending.clear();
+    }
+
+    @SuppressWarnings("unchecked")
+    private void handleLine(String line) {
+        if (line.isBlank()) return;
+        Map<String, Object> msg;
+        try { msg = Json.parseObject(line); } catch (RuntimeException e) { return; }
+        Object method = msg.get("method");
+        Object id = msg.get("id");
+        if (method == null && id instanceof Number n) {
+            CompletableFuture<Object> f = pending.remove(n.longValue());
+            if (f == null) return;
+            if (msg.get("error") instanceof Map<?, ?> err)
+                f.completeExceptionally(new RpcException(((Number) err.get("code")).intValue(), String.valueOf(err.get("message"))));
+            else f.complete(msg.get("result"));
+            return;
+        }
+        Map<String, Object> params = msg.get("params") instanceof Map<?, ?> p ? (Map<String, Object>) p : Map.of();
+        if (id == null) {
+            if ("session.event".equals(method) && params.get("event") instanceof Map<?, ?> ev)
+                onEvent(Wire.str(params, "sessionId"), SessionEvent.fromWire((Map<String, Object>) ev));
+            return;
+        }
+        callbacks.submit(() -> answer(id, String.valueOf(method), params));
     }
 
     private void onEvent(String sessionId, SessionEvent e) {
@@ -256,13 +327,21 @@ public final class DotCodeClient implements AutoCloseable {
     public void forceStop() {
         Process p = process;
         if (p != null) p.destroyForcibly();
+        else if (ws != null) ws.abort();
         cleanup();
     }
 
     @Override
     public void close() {
         Process p = process;
-        if (p == null) return;
+        if (p == null) {
+            // Connect mode: leave the shared server running, just close our connection.
+            WebSocket socket = ws;
+            if (socket == null) return;
+            try { socket.sendClose(WebSocket.NORMAL_CLOSURE, "bye").get(2, TimeUnit.SECONDS); } catch (Exception ignored) { socket.abort(); }
+            cleanup();
+            return;
+        }
         try { callAsync("shutdown", Map.of()).get(1500, TimeUnit.MILLISECONDS); } catch (Exception ignored) { }
         try { stdin.close(); } catch (IOException ignored) { }
         try {
@@ -276,7 +355,7 @@ public final class DotCodeClient implements AutoCloseable {
 
     private synchronized void cleanup() {
         process = null;
-        synchronized (writeLock) { stdin = null; }
+        synchronized (writeLock) { stdin = null; ws = null; }
         started = null;
         sessions.clear();
         callbacks.shutdownNow();

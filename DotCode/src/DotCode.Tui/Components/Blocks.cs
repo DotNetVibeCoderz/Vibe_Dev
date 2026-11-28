@@ -37,7 +37,7 @@ public sealed class Blocks(Theme theme)
 
     public List<string> Assistant(string markdown, int width)
     {
-        var body = Markdown.Render(markdown.Trim(), width - 2, T);
+        var body = Markdown.Render(markdown.Trim(), T.MaxProseWidth is > 20 and var max ? Math.Min(width - 2, max) : width - 2, T);
         var lines = new List<string>(body.Count);
         for (var i = 0; i < body.Count; i++)
             lines.Add((i == 0 ? T.C(T.Glyphs.Dot, T.Text) + " " : "  ") + body[i]);
@@ -65,7 +65,7 @@ public sealed class Blocks(Theme theme)
         var dot = state == ToolState.Running && !T.ReducedMotion && frame % 2 == 1 ? " " : T.C(T.Glyphs.Dot, dotColor);
         var paren = displayName.IndexOf('(');
         var header = paren > 0 && displayName.EndsWith(')')
-            ? T.B(displayName[..paren]) + "(" + displayName[(paren + 1)..^1] + ")"
+            ? T.B(displayName[..paren]) + "(" + T.FileLink(displayName[(paren + 1)..^1], displayName[(paren + 1)..^1]) + ")"
             : T.B(displayName);
         return TextWidth.Truncate(dot + " " + header, width);
     }

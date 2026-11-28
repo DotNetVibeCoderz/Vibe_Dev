@@ -210,7 +210,22 @@ Kontraknya adalah [`schema/protocol.schema.json`](../../schema/protocol.schema.j
 | `session.setModel`, `session.setMode`, `session.setEffort`, `session.compact`, `session.clear` | `user.question` → `{answers}` |
 | `session.messages`, `session.info`, `session.list`, `models.list`, `tools.list` | `plan.review` → `{approval, feedback?}` · `tool.call` → `{content, isError?}` |
 
-Transport: `dotcode serve` (stdio NDJSON), `dotcode serve --content-length` (framing gaya LSP), `dotcode serve --port 8765 --token <rahasia>` (WebSocket di 127.0.0.1; kirim `Authorization: Bearer <rahasia>` atau `?token=`).
+Transport: `dotcode serve` (stdio NDJSON), `dotcode serve --content-length` (framing gaya LSP), `dotcode serve --port 8765 --token <rahasia>` (WebSocket di 127.0.0.1; kirim `Authorization: Bearer <rahasia>` atau `?token=`; `--port 0` memilih port kosong dan mencetaknya di stderr).
+
+### Terhubung ke server yang sudah berjalan
+
+Setiap SDK dapat menyambung ke `dotcode serve --port <n>` yang sudah berjalan, alih-alih memulai prosesnya sendiri. Ini berguna bila beberapa aplikasi atau proses berbagi satu server, atau bila server berjalan dengan environment lain. Token bawaannya `$DOTCODE_SERVER_TOKEN`. Menutup atau menghentikan client hanya menutup koneksinya, dan server tetap berjalan. Pengaturan sesi (`cwd`, model, provider) tetap berasal dari konfigurasi sesi. Environment server sendiri (mis. `DOTCODE_CONFIG_DIR`, API key) adalah environment saat server dijalankan.
+
+| Bahasa | Menyambung |
+|---|---|
+| TypeScript | `new DotCodeClient({ url: "ws://127.0.0.1:8765", token })` (Node 22+, `WebSocket` global) |
+| Python | `DotCodeClient(url="ws://127.0.0.1:8765", token=token)` |
+| Go | `dotcode.NewClient(&dotcode.ClientOptions{URL: "ws://127.0.0.1:8765", Token: token})` |
+| Rust | `Client::start(ClientOptions { url: Some("ws://127.0.0.1:8765".into()), token: Some(token), ..Default::default() })` (hanya `ws://`) |
+| Java | `new DotCodeClient(new DotCodeClientOptions().setUrl("ws://127.0.0.1:8765").setToken(token))` |
+| .NET | `new DotCodeClient(new DotCodeClientOptions { Mode = ClientMode.Connect, ServerUrl = new Uri("ws://127.0.0.1:8765"), Token = token })` |
+
+Tidak ada SDK yang butuh dependensi tambahan untuk ini. Python, Go, dan Rust menyertakan client WebSocket kecil, sedangkan TypeScript, Java, dan .NET memakai bawaan platformnya.
 
 Membuat SDK untuk bahasa lain hanya butuh klien JSON-RPC: handshake dengan `initialize` (deklarasikan `capabilities.permissions`/`questions` untuk menerima callback), buat sesi, kirim prompt, dan jawab empat request dari server.
 

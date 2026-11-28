@@ -91,3 +91,30 @@ test("permission handler decides tool access", { skip: !existsSync(cli) }, async
     await client.stop();
   }
 });
+
+test("connect mode: WebSocket to a running dotcode serve", { skip: !existsSync(cli) }, async () => {
+  const { spawn } = await import("node:child_process");
+  const { dir, base } = setup([{ text: "hello over websocket" }]);
+  const [cmd, args] = cli.endsWith(".dll") ? ["dotnet", [cli, "serve"]] : [cli, ["serve"]];
+  const server = spawn(cmd, [...args, "--port", "0", "--token", "s3cret"], { cwd: dir, env: { ...process.env, DOTCODE_CONFIG_DIR: join(dir, ".cfg") }, windowsHide: true });
+  try {
+    const url = await new Promise((res, rej) => {
+      let err = "";
+      server.stderr.on("data", (d) => {
+        err += d;
+        const m = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(err);
+        if (m) res(`ws://127.0.0.1:${m[1]}`);
+      });
+      server.once("exit", () => rej(new Error("server exited: " + err)));
+    });
+    await assert.rejects(new DotCodeClient({ url, token: "wrong", cwd: dir }).start());
+    const client = new DotCodeClient({ url, token: "s3cret", cwd: dir });
+    const session = await client.createSession(base);
+    const result = await session.sendAndWait("hi");
+    assert.equal(result.result, "hello over websocket");
+    await client.stop();
+    assert.equal(server.exitCode, null, "stop() in connect mode leaves the server running");
+  } finally {
+    server.kill();
+  }
+});

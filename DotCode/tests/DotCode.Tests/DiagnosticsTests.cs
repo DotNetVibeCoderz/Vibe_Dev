@@ -33,6 +33,16 @@ public sealed class DiagnosticsTests : IDisposable
     }
 
     [Fact]
+    public void Sandbox_allowed_domains_that_do_nothing_are_reported()
+    {
+        var off = Check("""{"sandbox":{"allowedDomains":["github.com"]}}""");
+        Assert.Contains(off, i => i.Area == "sandbox" && i.Message.Contains("disabled", StringComparison.Ordinal));
+        var bad = Check("""{"sandbox":{"enabled":true,"allowedDomains":["https://github.com","api.*.com","*.npmjs.org"]}}""");
+        Assert.Equal(2, bad.Count(i => i.Area == "sandbox" && i.Message.Contains("never matches", StringComparison.Ordinal)));
+        Assert.Contains(Check("""{"sandbox":{"enabled":true,"network":"deny","allowedDomains":["a.com"]}}"""), i => i.Message.Contains("ignored", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Rules_that_can_never_apply_are_reported()
     {
         var issues = Check("""

@@ -21,7 +21,7 @@
  * ```
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { JsonRpcPeer, JsonRpcError } from "./jsonrpc.js";
+import { JsonRpcPeer, JsonRpcError, webSocketTransport } from "./jsonrpc.js";
 import { toJsonSchema, type SchemaLike } from "./schema.js";
 import type {
   ExitPlanModeResult, MessageOptions, ModelList, PermissionDecision, PermissionMode, ReasoningEffort,
@@ -33,6 +33,7 @@ import type {
 export * from "./types.js";
 export * from "./schema.js";
 export { JsonRpcError } from "./jsonrpc.js";
+export type { MessageTransport } from "./jsonrpc.js";
 
 export const PROTOCOL_VERSION = "1.0";
 const SDK_VERSION = "0.2.0";
@@ -45,6 +46,11 @@ export interface ClientOptions {
   /** Default working directory for sessions and of the server process. */
   cwd?: string;
   env?: Record<string, string>;
+  /** Connect to an already running `dotcode serve --port <n>` (e.g. `ws://127.0.0.1:8765`) instead of starting one.
+   * `cliPath`, `cliArgs` and `env` are then ignored, and `stop()` only closes the connection. */
+  url?: string;
+  /** Bearer token of the server (`--token` / `DOTCODE_SERVER_TOKEN`); defaults to $DOTCODE_SERVER_TOKEN. */
+  token?: string;
 }
 
 export type ConnectionState = "disconnected" | "connecting" | "connected";
@@ -94,6 +100,11 @@ export class DotCodeClient {
 
   private async doStart() {
     this._state = "connecting";
+    if (this.options.url) {
+      const transport = await webSocketTransport(this.options.url, this.options.token ?? process.env.DOTCODE_SERVER_TOKEN);
+      await this.handshake(new JsonRpcPeer(transport));
+      return;
+    }
     const cli = this.options.cliPath ?? process.env.DOTCODE_CLI_PATH ?? "dotcode";
     const [cmd, args] = cli.endsWith(".dll") ? ["dotnet", [cli, "serve"]] : [cli, ["serve"]];
     const proc = spawn(cmd, [...args, ...(this.options.cliArgs ?? [])], {
@@ -110,7 +121,10 @@ export class DotCodeClient {
       );
     });
     proc.stderr!.on("data", () => {});
-    const peer = new JsonRpcPeer(proc.stdout!, proc.stdin!);
+    await this.handshake(new JsonRpcPeer(proc.stdout!, proc.stdin!));
+  }
+
+  private async handshake(peer: JsonRpcPeer) {
     this.peer = peer;
     peer.on("notification", (method: string, params: any) => {
       if (method !== "session.event") return;
@@ -181,7 +195,12 @@ export class DotCodeClient {
   /** Disconnects all sessions and stops the server process. */
   async stop(): Promise<void> {
     const proc = this.proc;
-    if (!proc) return;
+    if (!proc) {
+      // Connect mode: leave the shared server running, just close our connection.
+      this.peer?.close();
+      this.reset();
+      return;
+    }
     try {
       await Promise.race([this.peer!.request("shutdown"), new Promise((r) => setTimeout(r, 1500))]);
     } catch { /* ignore */ }
@@ -189,6 +208,10 @@ export class DotCodeClient {
     const exited = new Promise<void>((r) => proc.once("exit", () => r()));
     await Promise.race([exited, new Promise((r) => setTimeout(r, 2000))]);
     if (proc.exitCode === null) proc.kill();
+    this.reset();
+  }
+
+  private reset() {
     this.proc = undefined;
     this.peer = undefined;
     this.starting = undefined;
@@ -198,12 +221,9 @@ export class DotCodeClient {
 
   /** Kills the server process without a graceful shutdown. */
   forceStop(): void {
-    this.proc?.kill();
-    this.proc = undefined;
-    this.peer = undefined;
-    this.starting = undefined;
-    this.sessions.clear();
-    this._state = "disconnected";
+    if (this.proc) this.proc.kill();
+    else this.peer?.close();
+    this.reset();
   }
 
   async [Symbol.asyncDispose](): Promise<void> {

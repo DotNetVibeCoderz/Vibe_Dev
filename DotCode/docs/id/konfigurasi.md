@@ -63,7 +63,9 @@ Untuk migrasi, DotCode juga membaca `.claude/settings*.json` proyek dari Claude 
     "showTips": true,
     "vim": false,                            // tombol vim di prompt (/vim)
     "language": "en",                        // bahasa antarmuka: en | id | auto
-    "notifications": "bell"                  // bell | osc9 | osc777 | off
+    "notifications": "bell",                 // bell | osc9 | osc777 | off
+    "fileLinks": true,                       // path file yang bisa diklik (OSC 8) di header tool dan `inline code`
+    "maxProseWidth": 100                     // bungkus teks asisten di lebar ini pada terminal lebar (kosong = lebar penuh)
   },
   "spinnerVerbs": ["Menyeduh", "Mengompilasi"],
   "statusLine": { "type": "command", "command": "~/.dotcode/statusline.sh" },
@@ -89,7 +91,7 @@ Untuk migrasi, DotCode juga membaca `.claude/settings*.json` proyek dari Claude 
   "webSearch": { "provider": "tavily", "apiKey": "${env:TAVILY_API_KEY}" },
   "audit": { "enabled": true, "path": "~/.dotcode/audit/audit.jsonl", "includePrompts": false },   // lihat observabilitas.md
   "otel": { "enabled": true, "endpoint": "http://localhost:4318", "headers": {}, "serviceName": "dotcode" },
-  "sandbox": { "enabled": true, "network": "allow", "allowWrite": [], "excludedCommands": ["docker"] },   // lihat izin.md
+  "sandbox": { "enabled": true, "network": "allow", "allowedDomains": ["github.com"], "allowWrite": [], "excludedCommands": ["docker"] },   // lihat izin.md
   "lsp": { "diagnosticsAfterEdit": true, "servers": { "zig": { "command": "zls", "extensions": [".zig"] } } }   // lihat tools.md
 }
 ```

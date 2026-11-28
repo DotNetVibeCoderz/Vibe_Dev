@@ -4,9 +4,10 @@ use crate::session::{Session, SessionShared};
 use crate::types::{Error, ModelInfo, Result, SessionInfo, SessionMetadata};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use crate::ws::{self, Incoming, Sink, StdioSink};
+use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
@@ -28,12 +29,17 @@ pub struct ClientOptions {
     pub cwd: Option<PathBuf>,
     /// Extra environment variables for the server process.
     pub env: HashMap<String, String>,
+    /// Connect to an already running `dotcode serve --port <n>` (e.g. `ws://127.0.0.1:8765`) instead of starting
+    /// one. `cli_path`, `cli_args` and `env` are then ignored, and stopping only closes the connection.
+    pub url: Option<String>,
+    /// Bearer token of the server (`--token`); defaults to `$DOTCODE_SERVER_TOKEN`.
+    pub token: Option<String>,
 }
 
 type Reply = std::result::Result<Value, Error>;
 
 pub(crate) struct Inner {
-    stdin: Mutex<Option<ChildStdin>>,
+    sink: Mutex<Option<Box<dyn Sink>>>,
     next_id: AtomicI64,
     pending: Mutex<HashMap<i64, Sender<Reply>>>,
     pub(crate) sessions: Mutex<HashMap<String, Arc<SessionShared>>>,
@@ -45,13 +51,27 @@ pub(crate) struct Inner {
 }
 
 impl Inner {
+    fn new(sink: Box<dyn Sink>, options: &ClientOptions) -> Inner {
+        Inner {
+            sink: Mutex::new(Some(sink)),
+            next_id: AtomicI64::new(0),
+            pending: Mutex::new(HashMap::new()),
+            sessions: Mutex::new(HashMap::new()),
+            early: Mutex::new(HashMap::new()),
+            opening: AtomicI64::new(0),
+            closed: AtomicBool::new(false),
+            default_cwd: options
+                .cwd
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned()),
+        }
+    }
+
     fn write(&self, message: &Value) -> Result<()> {
-        let mut line = serde_json::to_vec(message)?;
-        line.push(b'\n');
-        let mut guard = self.stdin.lock().unwrap();
-        let stdin = guard.as_mut().ok_or(Error::Closed)?;
-        stdin.write_all(&line)?;
-        stdin.flush()?;
+        let data = serde_json::to_vec(message)?;
+        let mut guard = self.sink.lock().unwrap();
+        let sink = guard.as_mut().ok_or(Error::Closed)?;
+        sink.send(&data)?;
         Ok(())
     }
 
@@ -103,13 +123,41 @@ impl Inner {
 pub struct Client {
     inner: Arc<Inner>,
     child: Mutex<Option<Child>>,
+    /// Connected to a server we didn't start (connect mode): never ask it to shut down.
+    remote: bool,
     /// Server version reported during the handshake.
     pub server_version: String,
 }
 
 impl Client {
-    /// Starts `dotcode serve` and performs the protocol handshake.
+    /// Starts `dotcode serve` (or connects to [`ClientOptions::url`]) and performs the protocol handshake.
     pub fn start(options: ClientOptions) -> Result<Client> {
+        if let Some(url) = options.url.clone() {
+            let token = options
+                .token
+                .clone()
+                .or_else(|| std::env::var("DOTCODE_SERVER_TOKEN").ok());
+            let (sink, mut reader) = ws::connect(&url, token.as_deref())?;
+            let inner = Arc::new(Inner::new(Box::new(sink), &options));
+            let r = Arc::clone(&inner);
+            thread::Builder::new()
+                .name("dotcode-sdk-reader".into())
+                .spawn(move || {
+                    read_loop(&r, || loop {
+                        match reader.next() {
+                            Incoming::Text(t) => return Some(t),
+                            Incoming::Ping(d) => {
+                                if let Some(s) = r.sink.lock().unwrap().as_mut() {
+                                    let _ = s.pong(&d);
+                                }
+                            }
+                            Incoming::Closed => return None,
+                        }
+                    })
+                })
+                .map_err(Error::Io)?;
+            return Client::handshake(inner, None);
+        }
         let cli = options
             .cli_path
             .clone()
@@ -140,33 +188,38 @@ impl Client {
                 "could not start {cli:?} (install the DotCode CLI or set DOTCODE_CLI_PATH): {e}"
             ))
         })?;
-        let stdin = child.stdin.take();
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| Error::Spawn("no stdin".into()))?;
         let stdout = child
             .stdout
             .take()
             .ok_or_else(|| Error::Spawn("no stdout".into()))?;
-        let inner = Arc::new(Inner {
-            stdin: Mutex::new(stdin),
-            next_id: AtomicI64::new(0),
-            pending: Mutex::new(HashMap::new()),
-            sessions: Mutex::new(HashMap::new()),
-            early: Mutex::new(HashMap::new()),
-            opening: AtomicI64::new(0),
-            closed: AtomicBool::new(false),
-            default_cwd: options
-                .cwd
-                .as_ref()
-                .map(|p| p.to_string_lossy().into_owned()),
-        });
+        let inner = Arc::new(Inner::new(Box::new(StdioSink(stdin)), &options));
         let reader = Arc::clone(&inner);
         thread::Builder::new()
             .name("dotcode-sdk-reader".into())
-            .spawn(move || read_loop(reader, stdout))
+            .spawn(move || {
+                let mut lines = BufReader::with_capacity(1 << 20, stdout).lines();
+                read_loop(&reader, || loop {
+                    match lines.next() {
+                        Some(Ok(l)) if l.trim().is_empty() => continue,
+                        Some(Ok(l)) => return Some(l),
+                        _ => return None,
+                    }
+                })
+            })
             .map_err(Error::Io)?;
+        Client::handshake(inner, Some(child))
+    }
 
+    fn handshake(inner: Arc<Inner>, child: Option<Child>) -> Result<Client> {
+        let remote = child.is_none();
         let mut client = Client {
             inner,
-            child: Mutex::new(Some(child)),
+            child: Mutex::new(child),
+            remote,
             server_version: String::new(),
         };
         let init = client.inner.call(
@@ -284,16 +337,21 @@ impl Client {
             let _ = child.kill();
             let _ = child.wait();
         }
+        if let Some(mut sink) = self.inner.sink.lock().unwrap().take() {
+            sink.close();
+        }
         self.inner.fail_pending();
     }
 
     fn shutdown(&mut self) {
-        if !self.inner.closed.load(Ordering::SeqCst) {
+        if !self.remote && !self.inner.closed.load(Ordering::SeqCst) {
             let _ = self
                 .inner
                 .call("shutdown", json!({}), Some(Duration::from_millis(1500)));
         }
-        self.inner.stdin.lock().unwrap().take();
+        if let Some(mut sink) = self.inner.sink.lock().unwrap().take() {
+            sink.close();
+        }
         if let Some(mut child) = self.child.lock().unwrap().take() {
             let deadline = Instant::now() + Duration::from_secs(3);
             loop {
@@ -320,13 +378,8 @@ impl Drop for Client {
     }
 }
 
-fn read_loop(inner: Arc<Inner>, stdout: std::process::ChildStdout) {
-    let reader = BufReader::with_capacity(1 << 20, stdout);
-    for line in reader.lines() {
-        let Ok(line) = line else { break };
-        if line.trim().is_empty() {
-            continue;
-        }
+fn read_loop(inner: &Arc<Inner>, mut next: impl FnMut() -> Option<String>) {
+    while let Some(line) = next() {
         let Ok(msg) = serde_json::from_str::<Value>(&line) else {
             continue;
         };

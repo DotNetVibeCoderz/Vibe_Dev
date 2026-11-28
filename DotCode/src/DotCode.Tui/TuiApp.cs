@@ -133,6 +133,7 @@ internal sealed partial class App : IInteractionHandler
         _runtime = AgentRuntime.Create(_options);
         ApplyUiSettings();
         _theme = Theme.Load(_launch.Theme ?? _runtime.Settings.Theme, _runtime.Settings.Tui);
+        ConfigureTheme();
         _blocks = new Blocks(_theme);
         _verbose = _options.Verbose;
         LoadHistory();
@@ -426,6 +427,15 @@ internal sealed partial class App : IInteractionHandler
         }
         lines.AddRange(_blocks.ToolResultLines(c, w, _verbose));
         return lines;
+    }
+
+    /// <summary>File links (OSC 8, off for NO_COLOR / TERM=dumb) and the prose width cap.</summary>
+    private void ConfigureTheme()
+    {
+        var tui = _runtime.Settings.Tui;
+        var dumb = Ansi.Depth == ColorDepth.None || Environment.GetEnvironmentVariable("TERM") == "dumb";
+        _theme.FileLinkBase = tui?.FileLinks != false && !dumb ? (_session?.Cwd ?? _runtime.Cwd) : null;
+        _theme.MaxProseWidth = tui?.MaxProseWidth;
     }
 
     /// <summary>Applies UI language and vim mode from settings (startup and after /config changes).</summary>

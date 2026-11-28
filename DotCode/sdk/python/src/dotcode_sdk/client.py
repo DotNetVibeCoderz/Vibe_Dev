@@ -10,6 +10,7 @@ import shutil
 from typing import (Any, AsyncIterator, Callable, Dict, List, Mapping, Optional, Sequence, Type, TypeVar, Union,
                     overload)
 
+from ._transport import StdioTransport, Transport, WebSocketTransport
 from .events import ModelChangedEvent, SessionEvent, TurnCompletedEvent, ErrorEvent, parse_event
 from .tools import Tool, ToolInvocation
 from .types import (
@@ -48,7 +49,14 @@ class DotCodeClient:
     """
 
     def __init__(self, *, cli_path: Optional[str] = None, cli_args: Optional[Sequence[str]] = None,
-                 cwd: Optional[str] = None, env: Optional[Mapping[str, str]] = None):
+                 cwd: Optional[str] = None, env: Optional[Mapping[str, str]] = None,
+                 url: Optional[str] = None, token: Optional[str] = None):
+        """``url`` (e.g. ``ws://127.0.0.1:8765``) connects to an already running ``dotcode serve --port <n>``
+        instead of starting one; ``cli_path``, ``cli_args`` and ``env`` are then ignored and :meth:`stop` only
+        closes the connection. ``token`` defaults to ``$DOTCODE_SERVER_TOKEN``."""
+        self._url = url
+        self._token = token or os.environ.get("DOTCODE_SERVER_TOKEN")
+        self._transport: Optional[Transport] = None
         self._cli = cli_path or os.environ.get("DOTCODE_CLI_PATH") or shutil.which("dotcode") or "dotcode"
         self._cwd = cwd
         self._env = dict(env or {})
@@ -60,7 +68,6 @@ class DotCodeClient:
         self._early: Dict[str, List[SessionEvent]] = {}
         self._opening = 0
         self._reader_task: Optional["asyncio.Task[None]"] = None
-        self._write_lock = asyncio.Lock()
         self.server_version: Optional[str] = None
 
     async def __aenter__(self) -> "DotCodeClient":
@@ -72,7 +79,11 @@ class DotCodeClient:
 
     async def start(self) -> None:
         """Starts the server and performs the protocol handshake (other methods call it lazily)."""
-        if self._proc is not None:
+        if self._transport is not None:
+            return
+        if self._url:
+            self._transport = await WebSocketTransport.connect(self._url, self._token)
+            await self._handshake()
             return
         args = ["dotnet", self._cli, "serve"] if self._cli.endswith(".dll") else [self._cli, "serve"]
         try:
@@ -82,6 +93,10 @@ class DotCodeClient:
                 cwd=self._cwd, env={**os.environ, **self._env}, limit=64 * 1024 * 1024)
         except FileNotFoundError as e:
             raise RuntimeError(f"Could not start '{self._cli}'. Install the DotCode CLI or set DOTCODE_CLI_PATH.") from e
+        self._transport = StdioTransport(self._proc)
+        await self._handshake()
+
+    async def _handshake(self) -> None:
         self._reader_task = asyncio.create_task(self._read_loop())
         init = await self._request("initialize", {
             "protocolVersion": PROTOCOL_VERSION,
@@ -91,22 +106,30 @@ class DotCodeClient:
         self.server_version = (init or {}).get("serverInfo", {}).get("version")
 
     async def stop(self) -> None:
-        """Disconnects all sessions and stops the server."""
+        """Disconnects all sessions and stops the server (in connect mode: only closes the connection)."""
+        if self._transport is None:
+            return
         if self._proc is None:
+            await self._transport.close()
+            self._reset()
             return
         try:
             await asyncio.wait_for(self._request("shutdown", {}), timeout=1.5)
         except Exception:  # noqa: BLE001
             pass
-        if self._proc.stdin:
-            self._proc.stdin.close()
+        await self._transport.close()
         try:
             await asyncio.wait_for(self._proc.wait(), timeout=3)
         except asyncio.TimeoutError:
             self._proc.kill()
+        self._reset()
+
+    def _reset(self) -> None:
         if self._reader_task:
             self._reader_task.cancel()
+        self._reader_task = None
         self._proc = None
+        self._transport = None
         self._sessions.clear()
 
     async def force_stop(self) -> None:
@@ -114,19 +137,16 @@ class DotCodeClient:
         if self._proc is not None:
             self._proc.kill()
             await self._proc.wait()
-        if self._reader_task:
-            self._reader_task.cancel()
-        self._proc = None
-        self._sessions.clear()
+        elif self._transport is not None:
+            await self._transport.close()
+        self._reset()
 
     # ------------------------------------------------------------------ JSON-RPC plumbing
 
     async def _write(self, msg: Dict[str, Any]) -> None:
-        assert self._proc and self._proc.stdin
-        data = (json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8")
-        async with self._write_lock:
-            self._proc.stdin.write(data)
-            await self._proc.stdin.drain()
+        if self._transport is None:
+            raise RuntimeError("DotCode client is not connected")
+        await self._transport.send(json.dumps(msg, ensure_ascii=False))
 
     async def _request(self, method: str, params: Dict[str, Any]) -> Any:
         msg_id = self._next_id
@@ -137,10 +157,11 @@ class DotCodeClient:
         return await fut
 
     async def _read_loop(self) -> None:
-        assert self._proc and self._proc.stdout
+        transport = self._transport
+        assert transport is not None
         while True:
-            line = await self._proc.stdout.readline()
-            if not line:
+            line = await transport.recv()
+            if line is None:
                 break
             try:
                 msg = json.loads(line)

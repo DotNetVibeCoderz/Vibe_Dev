@@ -90,6 +90,101 @@ public sealed class SandboxTests : IDisposable
         Assert.False(ShellSandbox.Plan(session, "npm install", false).Active);
     }
 
+    [Theory]
+    [InlineData("github.com", "github.com", true)]
+    [InlineData("github.com", "GitHub.com.", true)]
+    [InlineData("github.com", "api.github.com", false)]
+    [InlineData("*.github.com", "api.github.com", true)]
+    [InlineData("*.github.com", "github.com", false)]
+    [InlineData("*.github.com", "evilgithub.com", false)]
+    [InlineData("*", "anything.example", true)]
+    public void Allowed_domain_patterns(string pattern, string host, bool expected) =>
+        Assert.Equal(expected, NetworkProxy.Matches([pattern], host));
+
+    [Fact]
+    public async Task Allowlist_proxy_forwards_allowed_hosts_and_refuses_the_rest()
+    {
+        // A tiny origin server on localhost.
+        var origin = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        origin.Start();
+        var originPort = ((System.Net.IPEndPoint)origin.LocalEndpoint).Port;
+        var serve = Task.Run(async () =>
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                using var c = await origin.AcceptTcpClientAsync();
+                var s = c.GetStream();
+                var buf = new byte[4096];
+                var n = await s.ReadAsync(buf);
+                var path = System.Text.Encoding.ASCII.GetString(buf, 0, n).Split(' ')[1];
+                var body = "hello " + path;
+                await s.WriteAsync(System.Text.Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n{body}"));
+            }
+        });
+
+        var proxy = NetworkProxy.For(["localhost", $"*.blocked-{Guid.NewGuid():n}.test"]);
+        using var http = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy(proxy.Url) { BypassProxyOnLocal = false }, UseProxy = true });
+
+        Assert.Equal("hello /ok?x=1", await http.GetStringAsync($"http://localhost:{originPort}/ok?x=1"));
+
+        var mark = proxy.DeniedCount;
+        var denied = await http.GetAsync("http://not-allowed.example/");
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Contains("not in sandbox.allowedDomains", await denied.Content.ReadAsStringAsync());
+        Assert.Equal(["not-allowed.example"], proxy.DeniedSince(mark));
+
+        // CONNECT (what HTTPS clients send) is checked the same way, before any connection is made.
+        using var raw = new System.Net.Sockets.TcpClient();
+        await raw.ConnectAsync(System.Net.IPAddress.Loopback, proxy.Port);
+        var rs = raw.GetStream();
+        await rs.WriteAsync("CONNECT secret.example:443 HTTP/1.1\r\nHost: secret.example:443\r\n\r\n"u8.ToArray());
+        var reply = new byte[512];
+        var got = await rs.ReadAsync(reply);
+        Assert.StartsWith("HTTP/1.1 403", System.Text.Encoding.ASCII.GetString(reply, 0, got));
+
+        using var raw2 = new System.Net.Sockets.TcpClient();
+        await raw2.ConnectAsync(System.Net.IPAddress.Loopback, proxy.Port);
+        var rs2 = raw2.GetStream();
+        await rs2.WriteAsync(System.Text.Encoding.ASCII.GetBytes($"CONNECT localhost:{originPort} HTTP/1.1\r\n\r\nGET /tunnel HTTP/1.1\r\nHost: x\r\n\r\n"));
+        var all = new MemoryStream();
+        var b = new byte[1024];
+        int k;
+        while ((k = await rs2.ReadAsync(b)) > 0) all.Write(b, 0, k);
+        var text = System.Text.Encoding.ASCII.GetString(all.ToArray());
+        Assert.StartsWith("HTTP/1.1 200 Connection established", text);
+        Assert.EndsWith("hello /tunnel", text);
+        await serve.WaitAsync(TimeSpan.FromSeconds(10));
+        origin.Stop();
+    }
+
+    [Fact]
+    public async Task Allowed_domains_route_sandboxed_shells_through_the_proxy()
+    {
+        await using var runtime = Runtime("""{"enabled":true,"allowedDomains":["registry.npmjs.org","*.github.com"]}""");
+        var session = runtime.CreateSession(persist: false);
+        ShellSandbox.OverrideKind = SandboxKind.JobObject;
+        var plan = ShellSandbox.Plan(session, "npm install", false);
+        Assert.True(plan.Policy!.FiltersDomains);
+        var psi = new ProcessStartInfo("sh");
+        plan.Apply(psi);
+        var proxy = NetworkProxy.For(["registry.npmjs.org", "*.github.com"]);
+        Assert.Equal(proxy.Url, psi.Environment["HTTPS_PROXY"]);
+        Assert.Equal(proxy.Url, psi.Environment["http_proxy"]);
+        Assert.Contains("localhost", psi.Environment["NO_PROXY"]);
+        Assert.Contains("sandbox.allowedDomains", plan.Describe());
+
+        // macOS: direct connections are blocked so only the proxy (on localhost) is reachable.
+        Assert.Contains("(deny network-outbound (remote ip))", ShellSandbox.SeatbeltProfile(plan.Policy));
+
+        // "network": "deny" wins over an allowlist.
+        await using var denyRuntime = Runtime("""{"enabled":true,"network":"deny","allowedDomains":["github.com"]}""");
+        var denyPlan = ShellSandbox.Plan(denyRuntime.CreateSession(persist: false), "curl x", false);
+        var psi2 = new ProcessStartInfo("sh");
+        denyPlan.Apply(psi2);
+        Assert.False(denyPlan.Policy!.FiltersDomains);
+        Assert.False(psi2.Environment.ContainsKey("HTTPS_PROXY") && psi2.Environment["HTTPS_PROXY"] == proxy.Url);
+    }
+
     [Fact]
     public async Task Escape_hatch_can_be_disabled_by_policy()
     {

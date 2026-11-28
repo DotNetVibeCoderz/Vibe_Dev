@@ -23,7 +23,13 @@ public enum SandboxKind
 }
 
 /// <summary>What a sandboxed command may do.</summary>
-public sealed record SandboxPolicy(IReadOnlyList<string> Writable, IReadOnlyList<string> Hidden, bool DenyNetwork, long? MemoryLimitBytes, int? MaxProcesses);
+public sealed record SandboxPolicy(IReadOnlyList<string> Writable, IReadOnlyList<string> Hidden, bool DenyNetwork, long? MemoryLimitBytes, int? MaxProcesses,
+    IReadOnlyList<string>? AllowedDomains = null)
+{
+    /// <summary>Outbound traffic goes through the allowlist proxy (direct connections other than localhost are
+    /// blocked where the OS sandbox can do it: macOS; elsewhere only proxy-aware programs are filtered).</summary>
+    public bool FiltersDomains => !DenyNetwork && AllowedDomains is { Count: > 0 };
+}
 
 /// <summary>The sandbox decision for one shell command.</summary>
 public sealed class SandboxPlan
@@ -34,10 +40,24 @@ public sealed class SandboxPlan
     public string? UnsandboxedReason { get; init; }
     public bool Active => Kind != SandboxKind.None && Policy is not null;
 
+    private long _deniedMark;
+
+    /// <summary>Hosts the allowlist proxy refused since this command started.</summary>
+    public IReadOnlyList<string> DeniedHosts() =>
+        Active && Policy!.FiltersDomains ? NetworkProxy.For(Policy.AllowedDomains!).DeniedSince(_deniedMark) : [];
+
     /// <summary>Rewrites the start info so the shell runs inside bwrap / sandbox-exec (Job Objects attach after start).</summary>
     public void Apply(ProcessStartInfo psi)
     {
         if (!Active) return;
+        if (Policy!.FiltersDomains)
+        {
+            var proxy = NetworkProxy.For(Policy.AllowedDomains!);
+            _deniedMark = proxy.DeniedCount;
+            foreach (var name in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy" })
+                psi.Environment[name] = proxy.Url;
+            psi.Environment["NO_PROXY"] = psi.Environment["no_proxy"] = "localhost,127.0.0.1,::1";
+        }
         switch (Kind)
         {
             case SandboxKind.Bubblewrap:
@@ -66,10 +86,16 @@ public sealed class SandboxPlan
 
     public string Describe() => Kind switch
     {
-        SandboxKind.Bubblewrap or SandboxKind.Seatbelt => $"writes limited to the working directories, temp and package caches; credentials hidden; network {(Policy!.DenyNetwork ? "blocked" : "allowed")}",
-        SandboxKind.JobObject => "process tree contained in a Job Object (no file-system isolation on Windows)",
+        SandboxKind.Bubblewrap or SandboxKind.Seatbelt => $"writes limited to the working directories, temp and package caches; credentials hidden; network {NetworkDescription()}",
+        SandboxKind.JobObject => "process tree contained in a Job Object (no file-system isolation on Windows)"
+                                 + (Policy!.FiltersDomains ? $"; network {NetworkDescription()}" : ""),
         _ => "not sandboxed",
     };
+
+    private string NetworkDescription() =>
+        Policy!.DenyNetwork ? "blocked"
+        : Policy.FiltersDomains ? $"limited to sandbox.allowedDomains ({string.Join(", ", Policy.AllowedDomains!.Take(5))}{(Policy.AllowedDomains!.Count > 5 ? ", …" : "")}) via a local proxy"
+        : "allowed";
 }
 
 /// <summary>OS-level sandboxing for the Bash and PowerShell tools. Enabled with <c>"sandbox": {"enabled": true}</c>.</summary>
@@ -173,7 +199,8 @@ public static class ShellSandbox
         foreach (var p in settings.DenyRead ?? []) hidden.Add(Path.GetFullPath(DotCodePaths.Resolve(p, session.Cwd)));
 
         return new SandboxPolicy(writable, hidden.Distinct().ToList(), string.Equals(settings.Network, "deny", StringComparison.OrdinalIgnoreCase),
-            settings.MemoryLimitMb is > 0 and var mb ? mb * 1024L * 1024L : null, settings.MaxProcesses is > 0 and var n ? n : null);
+            settings.MemoryLimitMb is > 0 and var mb ? mb * 1024L * 1024L : null, settings.MaxProcesses is > 0 and var n ? n : null,
+            settings.AllowedDomains is { Count: > 0 } domains ? domains : null);
     }
 
     /// <summary>bubblewrap arguments: read-only root, private /dev and /proc, writable binds, hidden credential paths.</summary>
@@ -214,7 +241,8 @@ public static class ShellSandbox
             foreach (var h in policy.Hidden) sb.Append("  (subpath ").Append(Q(h)).Append(")\n");
             sb.Append(")\n");
         }
-        if (policy.DenyNetwork)
+        // With an allowlist, direct connections are blocked too: traffic must go through the proxy on localhost.
+        if (policy.DenyNetwork || policy.FiltersDomains)
             sb.Append("(deny network-outbound (remote ip))\n(allow network-outbound (remote ip \"localhost:*\"))\n");
         return sb.ToString();
     }
@@ -222,7 +250,11 @@ public static class ShellSandbox
     /// <summary>Hint appended to failed sandboxed commands whose output looks like a sandbox denial.</summary>
     public static string? FailureHint(SandboxPlan plan, string output, bool allowEscape)
     {
-        if (!plan.Active || plan.Kind == SandboxKind.JobObject) return null;
+        if (!plan.Active) return null;
+        if (plan.DeniedHosts() is { Count: > 0 } hosts)
+            return $"\n\n[The DotCode sandbox only allows network access to sandbox.allowedDomains; blocked: {string.Join(", ", hosts.Take(5))}. "
+                   + "Ask the user to add the domain to sandbox.allowedDomains if it is needed.]";
+        if (plan.Kind == SandboxKind.JobObject) return null;
         string[] markers = ["Read-only file system", "Operation not permitted", "Permission denied", "Could not resolve host", "Temporary failure in name resolution", "Network is unreachable", "getaddrinfo", "EROFS", "EACCES", "EPERM"];
         if (!markers.Any(m => output.Contains(m, StringComparison.OrdinalIgnoreCase))) return null;
         return $"\n\n[This command ran in the DotCode sandbox ({plan.Describe()}). If the failure is caused by the sandbox, "

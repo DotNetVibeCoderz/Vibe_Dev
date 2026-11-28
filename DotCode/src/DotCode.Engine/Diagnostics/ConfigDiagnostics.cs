@@ -171,6 +171,17 @@ public static class ConfigDiagnostics
         foreach (var c in runtime.Extensions.Commands.Values)
             foreach (var r in c.AllowedTools ?? [])
                 if (PermissionRule.Parse(r) is null) issues.Add(new(IssueLevel.Warning, "commands", $"command \"/{c.Name}\": allowed-tools entry \"{r}\" is not valid rule syntax"));
+
+        if (runtime.Settings.Sandbox is { AllowedDomains: { Count: > 0 } domains } sandbox)
+        {
+            if (sandbox.Enabled != true)
+                issues.Add(new(IssueLevel.Warning, "sandbox", "sandbox.allowedDomains has no effect while the sandbox is disabled (sandbox.enabled)"));
+            else if (string.Equals(sandbox.Network, "deny", StringComparison.OrdinalIgnoreCase))
+                issues.Add(new(IssueLevel.Warning, "sandbox", "sandbox.allowedDomains is ignored because sandbox.network is \"deny\""));
+            foreach (var d in domains)
+                if (d.Contains("://", StringComparison.Ordinal) || d.Contains('/') || (d.Contains('*') && d != "*" && !d.StartsWith("*.", StringComparison.Ordinal)))
+                    issues.Add(new(IssueLevel.Warning, "sandbox", $"sandbox.allowedDomains entry \"{d}\" never matches: use a host name (example.com) or *.example.com"));
+        }
     }
 
     /// <summary>Why a model reference won't work, or null: a <c>provider:model</c> whose provider isn't configured

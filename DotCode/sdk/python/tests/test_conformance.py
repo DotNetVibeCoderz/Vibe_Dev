@@ -107,5 +107,32 @@ class ConformanceTest(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("city", completed[0].output)
 
 
+    async def test_connect_mode_over_websocket(self):
+        import re
+        with tempfile.TemporaryDirectory() as d:
+            config = scripted(d, [{"text": "hello over websocket"}])
+            args = ["dotnet", CLI, "serve"] if CLI.endswith(".dll") else [CLI, "serve"]
+            server = await asyncio.create_subprocess_exec(
+                *args, "--port", "0", "--token", "s3cret", stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE, cwd=d,
+                env={**os.environ, "DOTCODE_CONFIG_DIR": os.path.join(d, ".cfg")})
+            try:
+                assert server.stderr
+                line = (await asyncio.wait_for(server.stderr.readline(), 30)).decode()
+                m = re.search(r"ws://127\.0\.0\.1:(\d+)", line)
+                self.assertIsNotNone(m, line)
+                url = f"ws://127.0.0.1:{m.group(1)}"  # type: ignore[union-attr]
+                with self.assertRaises(RuntimeError):
+                    await DotCodeClient(url=url, token="wrong", cwd=d).start()
+                async with DotCodeClient(url=url, token="s3cret", cwd=d) as client:
+                    session = await client.create_session(**config)
+                    result = await session.send_and_wait("hi", timeout=30)
+                    self.assertEqual(result.result, "hello over websocket")
+                self.assertIsNone(server.returncode, "stop() in connect mode leaves the server running")
+            finally:
+                server.kill()
+                await server.wait()
+
+
 if __name__ == "__main__":
     unittest.main()

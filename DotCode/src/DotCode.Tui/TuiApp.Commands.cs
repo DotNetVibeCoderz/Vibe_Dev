@@ -495,7 +495,7 @@ internal sealed partial class App
                 var enable = _vim is null;
                 SettingsLoader.SetValue(DotCodePaths.UserSettings, "tui.vim", JsonValue.Create(enable));
                 _runtime.Reload();
-                ApplyUiSettings();
+                ApplyUiSettings(); ConfigureTheme();
                 Out([enable ? Input.UiText.Current.VimOn : Input.UiText.Current.VimOff]);
                 return true;
             }
@@ -783,6 +783,7 @@ internal sealed partial class App
     private void ApplyTheme(string name)
     {
         _theme = Theme.Load(name, _runtime.Settings.Tui);
+        ConfigureTheme();
         _blocks.Theme = _theme;
     }
 
@@ -827,7 +828,7 @@ internal sealed partial class App
                 case "outputStyle": TryBuiltinCommand("output-style", "", "/output-style"); return false;
                 case "defaultMode": Save("permissions.defaultMode", Cycle(_runtime.Settings.Permissions?.DefaultMode, ["default", "acceptEdits", "auto", "plan"])); break;
             }
-            ApplyUiSettings();
+            ApplyUiSettings(); ConfigureTheme();
             ApplyTheme(_theme.Name);
             OpenConfig();
             return false;

@@ -82,6 +82,7 @@ Permission prompts decide *whether* a command runs. The sandbox limits *what it 
   "autoAllowBashIfSandboxed": true,     // sandboxed commands need no prompt (Linux/macOS only)
   "allowUnsandboxedCommands": true,     // allow the dangerously_disable_sandbox escape hatch (it always asks)
   "network": "allow",                   // allow | deny outbound network
+  "allowedDomains": ["github.com", "*.npmjs.org"],  // only these hosts are reachable (through a local proxy)
   "allowWrite": ["../shared-cache"],    // extra writable paths
   "denyRead": ["~/.config/private"],    // extra hidden paths
   "excludedCommands": ["docker", "git push"],  // always run outside the sandbox (normal permission rules)
@@ -96,6 +97,7 @@ Permission prompts decide *whether* a command runs. The sandbox limits *what it 
 | macOS | `sandbox-exec` (Seatbelt profile) | The same write, hide and network policy (`deny` still allows localhost). |
 | Windows | Job Object | The whole process tree stays contained: anything the command leaves running is killed when it finishes, children cannot break away, and optional memory / process-count limits and clipboard, desktop and system-settings restrictions apply. **No file-system isolation**: Windows has no unprivileged equivalent. |
 
+- **Allowed domains.** With `allowedDomains`, sandboxed commands get `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` pointing at a proxy on 127.0.0.1 that only lets the listed hosts through (`example.com` matches that host only, `*.example.com` matches its subdomains, `*` matches everything). Other hosts get `403`, and the model is told which host was blocked so it can ask you to add it. On macOS, direct connections are blocked too, so traffic must go through the proxy. On Linux and Windows, only programs that honor the proxy variables are filtered (curl, git, npm, pip, cargo, dotnet and most HTTP clients). `network: "deny"` overrides the list. `/doctor` warns when the list has no effect (sandbox disabled, `network: "deny"`) or has an entry that can never match (a URL, or a `*` in the middle).
 - **Prompts.** Where the file system is isolated (Linux, macOS), sandboxed Bash/PowerShell commands run without a prompt: deny and ask rules still apply, and the audit log records `decision: "sandbox"`. On Windows, or when no sandbox is available, the normal permission rules apply.
 - **Failures.** When a sandboxed command fails with a sandbox-looking error ("Read-only file system", "Operation not permitted", DNS failures…), the model is told so. It may retry with `dangerously_disable_sandbox: true`. That runs the command outside the sandbox under the normal permission flow, so it asks unless an allow rule matches. Set `allowUnsandboxedCommands: false` to remove this escape hatch entirely.
 - **Availability.** `dotcode doctor` and `/sandbox` show which mechanism is available. On Linux, install `bubblewrap`. Some container environments and hardened kernels forbid the unprivileged user namespaces it needs; DotCode probes once and reports "not available". Commands then run unsandboxed (and are not auto-allowed), or are refused with `failIfUnavailable`.

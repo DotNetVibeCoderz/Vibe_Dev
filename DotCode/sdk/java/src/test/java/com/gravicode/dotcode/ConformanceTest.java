@@ -39,7 +39,8 @@ public final class ConformanceTest {
         customToolAndEvents(cli);
         permissionHandler(cli);
         invalidArguments(cli);
-        System.out.println("OK: 4 conformance tests passed");
+        connectMode(cli);
+        System.out.println("OK: 5 conformance tests passed");
     }
 
     static void check(boolean condition, String message) {
@@ -136,6 +137,38 @@ public final class ConformanceTest {
             SendResult result = session.sendAndWait(new MessageOptions("weather?")).get(60, TimeUnit.SECONDS);
             check("done".equals(result.result()), "result: " + result.result());
             check(completed.get(0).isError() && completed.get(0).output().contains("city"), "error: " + completed);
+        }
+    }
+
+    static void connectMode(String cli) throws Exception {
+        Path dir = Files.createTempDirectory("dc-java-ws-");
+        Path s = script(dir, "[{\"text\":\"hello over websocket\"}]");
+        List<String> cmd = new ArrayList<>();
+        if (cli.toLowerCase().endsWith(".dll")) cmd.add("dotnet");
+        cmd.addAll(List.of(cli, "serve", "--port", "0", "--token", "s3cret"));
+        ProcessBuilder pb = new ProcessBuilder(cmd).directory(dir.toFile()).redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        pb.environment().put("DOTCODE_CONFIG_DIR", dir.resolve(".cfg").toString());
+        Process server = pb.start();
+        try {
+            String line = new java.io.BufferedReader(new java.io.InputStreamReader(server.getErrorStream())).readLine();
+            var m = java.util.regex.Pattern.compile("ws://127\\.0\\.0\\.1:(\\d+)").matcher(String.valueOf(line));
+            check(m.find(), "no port in: " + line);
+            String url = "ws://127.0.0.1:" + m.group(1);
+            boolean rejected = false;
+            try (var wrong = new DotCodeClient(new DotCodeClientOptions().setUrl(url).setToken("wrong"))) {
+                wrong.start().get(30, TimeUnit.SECONDS);
+            } catch (java.util.concurrent.ExecutionException e) {
+                rejected = true;
+            }
+            check(rejected, "a wrong token must be rejected");
+            try (var client = new DotCodeClient(new DotCodeClientOptions().setUrl(url).setToken("s3cret").setCwd(dir.toString()))) {
+                var session = client.createSession(base(s)).get(30, TimeUnit.SECONDS);
+                SendResult result = session.sendAndWait(new MessageOptions("hi")).get(60, TimeUnit.SECONDS);
+                check("hello over websocket".equals(result.result()), "result: " + result.result());
+            }
+            check(server.isAlive(), "closing in connect mode leaves the server running");
+        } finally {
+            server.destroyForcibly();
         }
     }
 }

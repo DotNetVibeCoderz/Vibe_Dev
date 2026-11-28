@@ -22,9 +22,9 @@ public static class AgentServer
 
     public static async Task<int> RunAsync(RuntimeOptions defaults, List<string> args, CancellationToken ct)
     {
-        var port = args.IndexOf("--port") is var pi and >= 0 && pi + 1 < args.Count ? int.Parse(args[pi + 1]) : 0;
+        var port = args.IndexOf("--port") is var pi and >= 0 && pi + 1 < args.Count ? int.Parse(args[pi + 1]) : -1; // 0 = any free port
         var contentLength = args.Contains("--content-length");
-        if (port > 0)
+        if (port >= 0)
         {
             var token = args.IndexOf("--token") is var ti and >= 0 && ti + 1 < args.Count ? args[ti + 1] : Environment.GetEnvironmentVariable("DOTCODE_SERVER_TOKEN");
             await RunWebSocketAsync(defaults, port, token, ct).ConfigureAwait(false);
@@ -40,6 +40,7 @@ public static class AgentServer
     {
         var listener = new TcpListener(IPAddress.Loopback, port);
         listener.Start();
+        port = ((IPEndPoint)listener.LocalEndpoint).Port;
         Console.Error.WriteLine($"DotCode server listening on ws://127.0.0.1:{port}{(token is null ? " (no token!)" : "")}");
         while (!ct.IsCancellationRequested)
         {

@@ -33,6 +33,7 @@
 //! # Ok::<(), dotcode_sdk::Error>(())
 //! ```
 
+mod ws;
 mod client;
 mod config;
 mod event;

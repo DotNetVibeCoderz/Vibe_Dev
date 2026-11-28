@@ -65,14 +65,22 @@ A workflow is a saved, ordered list of steps run by the engine, so it behaves th
 - **Surfaces.** `/workflow <name> [args]` is expanded by `CommandExpander` and run by `AgentSession.RunExpandedAsync`, the entry point that the TUI, `-p`, `serve` and the in-process SDK all use. The SDKs therefore send it as a normal prompt; no separate RPC was needed. Also: `/workflows`, `dotcode workflow run|list|validate`, and scheduling via `/loop`/`CronCreate`.
 - **Not in scope.** Parallel branches, loops over data, and human approval gates beyond the normal permission prompts. These may come later, once real workflows show they're needed.
 
+## v0.8 — SDK connect mode, network allowlist, TUI links
+
+| # | Item | Status |
+|---|---|---|
+| 1 | SDKs: connect to a running `dotcode serve --port <n>` (WebSocket) from TypeScript, Python, Go, Rust and Java, the way .NET already could; no new dependencies; `--port 0` picks a free port | ✅ |
+| 2 | Sandbox: `sandbox.allowedDomains` (loopback HTTP/CONNECT proxy; enforced on macOS, proxy-aware programs elsewhere), 403 hint to the model, `/doctor` checks | ✅ |
+| 3 | TUI: clickable file paths (OSC 8) in tool headers and inline code (`tui.fileLinks`), `tui.maxProseWidth` | ✅ |
+
 ## Ongoing backlog (from earlier plans)
 
 1. **Release engineering** — ⏳ code signing (Authenticode, Apple notarization), winget/Homebrew/apt, musl builds, npm/PyPI packages bundling the binary.
-2. **Sandboxing** — ⏳ per-domain network allowlist (proxy), Windows file-system isolation (AppContainer), seccomp filters.
+2. **Sandboxing** — ✅ per-domain network allowlist (v0.8) · ⏳ enforcing it on Linux (network namespace + socket bridge to the proxy), Windows file-system isolation (AppContainer), seccomp filters.
 3. **Providers** — ⏳ live-account verification of Bedrock / Vertex / Entra, Gemini context caching, capability auto-probing for compat servers, tokenizer-based counting.
-4. **SDKs** — ⏳ schema-driven code generation; WebSocket "connect" mode in TypeScript/Python/Go.
+4. **SDKs** — ✅ WebSocket connect mode in every SDK (v0.8) · ⏳ schema-driven code generation, `wss://` in Rust.
 5. **Desktop & IDE** — ⏳ Open VSX, Avalonia app, JetBrains plugin.
-6. **TUI** — ⏳ clickable file links, fullscreen renderer, `maxProseWidth`, OSC 7501 program status.
+6. **TUI** — ✅ clickable file links, `maxProseWidth` (v0.8) · ⏳ fullscreen renderer, OSC 7501 program status.
 
 ## Principles (unchanged from the design)
 

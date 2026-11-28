@@ -141,7 +141,7 @@ public static partial class Markdown
         var codes = new List<string>();
         text = InlineCodeRx().Replace(text, m =>
         {
-            codes.Add(theme.C(m.Groups[1].Value, theme.InlineCode));
+            codes.Add(theme.FileLink(theme.C(m.Groups[1].Value, theme.InlineCode), m.Groups[1].Value));
             return $"\u0001{codes.Count - 1}\u0002";
         });
         text = LinkRx().Replace(text, m => m.Groups[1].Value == m.Groups[2].Value
