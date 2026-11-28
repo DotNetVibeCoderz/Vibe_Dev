@@ -36,6 +36,8 @@ public sealed class AgentRuntime : IAsyncDisposable
     public McpManager Mcp { get; } = new();
     public Task McpReady { get; private set; } = Task.CompletedTask;
     public BackgroundShellManager BackgroundShells { get; } = new();
+    /// <summary>Background shells, agents and monitors (with completion notifications).</summary>
+    public Background.BackgroundRegistry Background { get; } = new();
     public GitInfo Git { get; }
     public List<Tool> BuiltinTools { get; }
     /// <summary>Task* tools replace TodoWrite (setting <c>taskTools</c> or DOTCODE_TASK_TOOLS=1).</summary>
@@ -190,6 +192,7 @@ public sealed class AgentRuntime : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        Background.StopAll();
         BackgroundShells.KillAll();
         await Mcp.DisposeAsync().ConfigureAwait(false);
         await Lsp.DisposeAsync().ConfigureAwait(false);

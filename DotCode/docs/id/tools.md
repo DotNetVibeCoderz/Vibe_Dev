@@ -14,12 +14,16 @@
 | `Bash` | Menjalankan bash (Git Bash di Windows); direktori kerja persisten; timeout; latar belakang | hanya perintah baca | ✔ |
 | `PowerShell` | Menjalankan PowerShell (Windows PowerShell atau pwsh) | hanya perintah baca | ✔ |
 | `BashOutput`, `KillShell` | Baca output / hentikan shell latar belakang | ✔ | |
+| `Monitor` | Menjalankan perintah berumur panjang yang baris output barunya datang sebagai notifikasi (watcher, tail log, deploy) | hanya perintah baca | ✔ (aturan Bash berlaku) |
+| `TaskOutput`, `TaskStop` | Status/output shell, agent atau monitor latar belakang; menghentikannya | ✔ | |
+| `SendMessage` | Pesan lanjutan ke agent latar belakang (yang sudah selesai melanjutkan dengan konteksnya) | ✔ | |
+| `CronCreate`, `CronList`, `CronDelete`, `ScheduleWakeup` | Menjadwalkan prompt di sesi ini (cron, `/loop` yang mengatur jedanya sendiri); hanya mode interaktif | ✔ | |
 | `WebFetch` | Ambil URL, ubah HTML ke markdown, jawab prompt dengan model cepat | ✔ | ✔ (per domain) |
 | `WebSearch` | Pencarian web (Tavily bila ada `TAVILY_API_KEY`, fallback DuckDuckGo) | ✔ | ✔ |
 | `TodoWrite` | Mengelola daftar tugas yang terlihat (default) | ✔ | |
 | `TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet` | Daftar tugas terstruktur dengan id, pemilik dan dependensi (`addBlockedBy`); menggantikan TodoWrite dengan `"taskTools": true` | ✔ | |
 | `ToolSearch` | Memuat skema tool MCP yang ditunda sesuai kebutuhan (lihat di bawah) | ✔ | |
-| `Agent` | Menjalankan subagent dengan konteks sendiri | ✔ | |
+| `Agent` | Menjalankan subagent dengan konteks sendiri; `run_in_background` untuk kerja paralel | ✔ | |
 | `Skill` | Memuat instruksi skill | ✔ | |
 | `AskUserQuestion` | Menanyakan 1–4 pertanyaan pilihan ganda | ✔ | |
 | `ExitPlanMode` | Menyajikan rencana untuk disetujui (plan mode) | ✔ | |
@@ -79,6 +83,24 @@ Catatan: permintaan pertama setelah server menyala menunggu (hingga 10 detik) sa
 ## Subagent
 
 Tool `Agent` menjalankan sesi anak dengan jendela konteks, system prompt, daftar tool, dan model sendiri. Progresnya tampil bertingkat di bawah pemanggilan, dan hanya laporan akhirnya yang kembali ke percakapan utama. Tipe bawaan: `general-purpose`, `Explore` (baca-saja, model cepat), `Plan` (baca-saja, model planner).
+
+## Pekerjaan latar belakang dan notifikasi
+
+Pekerjaan yang terus berjalan setelah pemanggilan tool selesai akan melapor sendiri, jadi model tidak perlu polling:
+
+| Dimulai oleh | Id | Memberi notifikasi saat |
+|---|---|---|
+| `Bash`/`PowerShell` dengan `run_in_background` | `bash_N` | perintah selesai (status, exit code, 20 baris output terakhir) |
+| `Agent` dengan `run_in_background` | `agent_N` | agent selesai (laporan lengkapnya) |
+| `Monitor` | `monitor_N` | setiap kumpulan baris output baru (dikirim tiap detik, paling banyak 60 baris per event dan 30 event per menit), dan saat perintah selesai; `timeout_ms` menghentikannya |
+
+Notifikasi sampai ke model sebagai blok `<task-notification>`: bersama pemanggilan model berikutnya bila sebuah turn sedang berjalan, atau sesi memulai turn baru untuknya. Di TUI hal itu terjadi saat prompt diam dan kosong. `dotcode -p` menunggu shell dan agent latar belakang (bukan monitor) sebelum mencetak hasil, dengan baris `Waiting for N background tasks…` di stderr. `dotcode serve` langsung menjalankan turn itu dan mengalirkannya seperti biasa. Task yang dihentikan (`TaskStop`, `/tasks stop <id>`, `KillShell`) tidak memberi notifikasi. Setiap perubahan status juga menjadi event `background.task` untuk SDK.
+
+Agent latar belakang berbagi izin dengan sesi utama, tetapi alirannya tidak ditampilkan. `SendMessage(to="agent_1")` mengantrekan pesan untuk agent yang sedang berjalan, atau melanjutkan agent yang sudah selesai dengan konteks sebelumnya.
+
+### Prompt terjadwal
+
+`/loop 5m <prompt>` menjalankan prompt sekarang lalu setiap 5 menit (`s`, `m`, `h`, `d`; minimal 1 menit). `/loop <prompt>` tanpa interval mengatur jedanya sendiri: model memanggil `ScheduleWakeup` (60–3600 detik) untuk menentukan kapan iterasi berikutnya, atau `ScheduleWakeup(stop=true)` bila sudah selesai. `CronCreate` menjadwalkan prompt dengan ekspresi cron 5 field dalam waktu lokal (`*/15 * * * *`, `0 9 * * 1-5`; `recurring: false` menjalankannya sekali). Prompt yang jatuh tempo hanya berjalan saat sesi diam, tidak pernah diantrekan dua kali, dan hanya hidup selama DotCode berjalan (maksimal 50 per sesi). Pakai `/loop` untuk melihat daftarnya, `/loop stop` untuk mengakhiri loop, dan `/tasks` untuk melihat semua yang sedang berjalan.
 
 ## Tool yang ditunda dan ToolSearch
 

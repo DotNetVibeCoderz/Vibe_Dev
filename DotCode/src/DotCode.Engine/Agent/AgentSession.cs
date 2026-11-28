@@ -65,6 +65,78 @@ public sealed partial class AgentSession : IAsyncDisposable
     public List<TodoItem> Todos { get; private set; } = [];
     /// <summary>Structured task list of the Task* tools; shared with subagents.</summary>
     public TaskBoard Tasks { get; }
+    /// <summary>Session-scoped scheduled prompts (CronCreate, ScheduleWakeup, /loop); shared with subagents.</summary>
+    public Background.Scheduler Scheduler { get; }
+    /// <summary>Set while a self-paced /loop runs: the prompt the model passes back to ScheduleWakeup.</summary>
+    public string? LoopPrompt { get; set; }
+
+    // ---------------- inbox (background notifications, messages from other agents) ----------------
+
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _inbox = new();
+    private readonly SemaphoreSlim _inboxSignal = new(0);
+
+    /// <summary>Raised (on the delivering thread) when something lands in the inbox.</summary>
+    public event Action? InboxDelivered;
+
+    /// <summary>Queues text for the model: delivered with the next model call of a running turn, or by a new turn the
+    /// surface starts when the session is idle (<see cref="RunInboxTurnAsync"/>).</summary>
+    public void Deliver(string text)
+    {
+        _inbox.Enqueue(text);
+        _inboxSignal.Release();
+        InboxDelivered?.Invoke();
+    }
+
+    public bool HasInbox => !_inbox.IsEmpty;
+
+    internal List<ContentPart> DrainInbox()
+    {
+        var parts = new List<ContentPart>();
+        while (_inbox.TryDequeue(out var text)) parts.Add(new TextPart(text));
+        return parts;
+    }
+
+    /// <summary>Waits until the inbox has something (true) or the timeout passes (false).</summary>
+    public async Task<bool> WaitForInboxAsync(TimeSpan timeout, CancellationToken ct)
+    {
+        if (HasInbox) return true;
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (!await _inboxSignal.WaitAsync(deadline - DateTime.UtcNow, ct).ConfigureAwait(false)) return HasInbox;
+            if (HasInbox) return true;
+        }
+        return HasInbox;
+    }
+
+    /// <summary>Background work that will still deliver to this session (running shells with notifications, agents, monitors).</summary>
+    public int PendingBackgroundWork => Runtime.Background.RunningFor(this);
+
+    /// <summary>Non-interactive hosts (<c>dotcode -p</c>): after the last turn, waits for background shells and agents
+    /// (not monitors, which may never end) and runs a turn for their notifications, until nothing is pending.
+    /// <paramref name="waiting"/> is told how many tasks are still running each time the wait starts.</summary>
+    public async Task<TurnResult> ContinueWithBackgroundAsync(TurnResult last, Action<int>? waiting, CancellationToken ct, Action<TurnResult>? onTurn = null)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            if (!HasInbox)
+            {
+                var pending = Runtime.Background.RunningFor(this, includeMonitors: false);
+                if (pending == 0) break;
+                waiting?.Invoke(pending);
+                while (!HasInbox && Runtime.Background.RunningFor(this, includeMonitors: false) > 0)
+                    await WaitForInboxAsync(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+                if (!HasInbox) break;
+            }
+            last = await RunInboxTurnAsync(ct).ConfigureAwait(false);
+            onTurn?.Invoke(last);
+        }
+        return last;
+    }
+
+    /// <summary>Runs a turn whose only input is the inbox (background notifications), when the session is idle.</summary>
+    public Task<TurnResult> RunInboxTurnAsync(CancellationToken ct) => RunTurnAsync("", null, ct, isMeta: true);
+
     /// <summary>The main session at the top of the subagent chain.</summary>
     public AgentSession Root { get { var s = this; while (s.Parent is not null) s = s.Parent; return s; } }
     public PermissionMode Mode { get; private set; }
@@ -121,6 +193,7 @@ public sealed partial class AgentSession : IAsyncDisposable
         AutoModeAvailable = parent?.AutoModeAvailable ?? (Mode == PermissionMode.Auto || runtime.Settings.Permissions?.AutoMode?.Enabled == true);
         Effort = parent?.Effort ?? runtime.InitialEffort();
         Tasks = parent?.Tasks ?? new TaskBoard();
+        Scheduler = parent?.Scheduler ?? new Background.Scheduler(this);
         Checkpoints = parent?.Checkpoints ?? new CheckpointManager(Path.Combine(DotCodePaths.ProjectDataDir(runtime.Cwd), "checkpoints", id));
         OutputStyle = runtime.Options.OutputStyle ?? runtime.Settings.OutputStyle;
         CustomSystemPrompt = runtime.Options.SystemPrompt;
@@ -316,7 +389,7 @@ public sealed partial class AgentSession : IAsyncDisposable
         {
             // UserPromptSubmit hooks can block the prompt or add context.
             var parts = new List<ContentPart>();
-            if (!IsSubagent && Runtime.Hooks.Has(HookEvents.UserPromptSubmit))
+            if (!IsSubagent && prompt.Length > 0 && Runtime.Hooks.Has(HookEvents.UserPromptSubmit))
             {
                 var hook = await Runtime.Hooks.RunAsync(HookEvents.UserPromptSubmit, null, w => w.WriteString("prompt", prompt), Id, Store?.FilePath ?? "", ct).ConfigureAwait(false);
                 foreach (var m in hook.SystemMessages) Emit(new NoticeEvent(NoticeLevel.Warning, m));
@@ -329,7 +402,10 @@ public sealed partial class AgentSession : IAsyncDisposable
                 foreach (var ctx in hook.AdditionalContext) parts.Add(new TextPart($"<system-reminder>\n{ctx}\n</system-reminder>"));
             }
 
-            var userParts = new List<ContentPart> { new TextPart(prompt) };
+            var userParts = new List<ContentPart>();
+            if (prompt.Length > 0 || !isMeta) userParts.Add(new TextPart(prompt));
+            userParts.AddRange(DrainInbox());
+            if (userParts.Count == 0 && attachments is not { Count: > 0 }) return Finish(StopReason.EndTurn, "", false, null);
             userParts.AddRange(MentionResolver.Resolve(prompt, this));
             if (attachments is not null) userParts.AddRange(attachments);
             userParts.AddRange(parts);
@@ -389,7 +465,8 @@ public sealed partial class AgentSession : IAsyncDisposable
                 }
 
                 var results = await ToolExecutor.RunAsync(this, toolUses, ct).ConfigureAwait(false);
-                AppendMessage(Message.User(results));
+                // Notifications that arrived while tools ran ride along with the results.
+                AppendMessage(Message.User([.. results, .. DrainInbox()]));
                 if (StopRequested is { } stopReason)
                 {
                     Emit(new NoticeEvent(NoticeLevel.Info, stopReason));
@@ -820,6 +897,7 @@ public sealed partial class AgentSession : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (!IsSubagent) Scheduler.Dispose();
         if (!IsSubagent && Runtime.Hooks.Has(HookEvents.SessionEnd))
             await Runtime.Hooks.RunAsync(HookEvents.SessionEnd, "exit", w => w.WriteString("reason", "exit"), Id, Store?.FilePath ?? "", CancellationToken.None).ConfigureAwait(false);
         Store?.Dispose();

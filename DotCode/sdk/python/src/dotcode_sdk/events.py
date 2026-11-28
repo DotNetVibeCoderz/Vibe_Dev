@@ -150,6 +150,19 @@ class SubagentCompletedEvent:
 
 
 @dataclass(frozen=True)
+class BackgroundTaskEvent:
+    """A background shell/agent/monitor or scheduled prompt changed state."""
+    task_id: str
+    kind: str
+    status: str
+    description: str
+    summary: Optional[str] = None
+    session_id: Optional[str] = None
+    parent_tool_use_id: Optional[str] = None
+    type: Literal["background.task"] = "background.task"
+
+
+@dataclass(frozen=True)
 class ContextCompactedEvent:
     tokens_before: int
     tokens_after: int
@@ -254,7 +267,7 @@ class UnknownEvent:
 SessionEvent = Union[
     UserMessageEvent, AssistantTextDeltaEvent, AssistantThinkingDeltaEvent, AssistantMessageEvent,
     ToolStartedEvent, ToolProgressEvent, ToolCompletedEvent, TodoUpdatedEvent, SubagentStartedEvent,
-    SubagentCompletedEvent, ContextCompactedEvent, UsageUpdatedEvent, ModelChangedEvent, ModelFallbackEvent,
+    SubagentCompletedEvent, BackgroundTaskEvent, ContextCompactedEvent, UsageUpdatedEvent, ModelChangedEvent, ModelFallbackEvent,
     RetryEvent, NoticeEvent, ErrorEvent, ModeChangedEvent, TurnCompletedEvent, UnknownEvent,
 ]
 
@@ -289,6 +302,8 @@ def parse_event(d: Dict[str, Any]) -> SessionEvent:
     if t == "subagent.completed":
         return SubagentCompletedEvent(g("toolUseId", ""), g("agentType", ""), Usage.from_wire(g("usage")), g("durationMs", 0),
                                       g("toolUses", 0), session_id=sid, parent_tool_use_id=pid)
+    if t == "background.task":
+        return BackgroundTaskEvent(g("taskId", ""), g("kind", ""), g("status", ""), g("description", ""), g("summary"), session_id=sid, parent_tool_use_id=pid)
     if t == "context.compacted":
         return ContextCompactedEvent(g("tokensBefore", 0), g("tokensAfter", 0), bool(g("automatic")), session_id=sid, parent_tool_use_id=pid)
     if t == "usage.updated":

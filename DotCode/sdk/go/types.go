@@ -51,6 +51,14 @@ const (
 	BuiltinToolTaskList        BuiltinTool = "TaskList"
 	BuiltinToolTaskGet         BuiltinTool = "TaskGet"
 	BuiltinToolToolSearch      BuiltinTool = "ToolSearch"
+	BuiltinToolMonitor         BuiltinTool = "Monitor"
+	BuiltinToolTaskOutput      BuiltinTool = "TaskOutput"
+	BuiltinToolTaskStop        BuiltinTool = "TaskStop"
+	BuiltinToolSendMessage     BuiltinTool = "SendMessage"
+	BuiltinToolCronCreate      BuiltinTool = "CronCreate"
+	BuiltinToolCronList        BuiltinTool = "CronList"
+	BuiltinToolCronDelete      BuiltinTool = "CronDelete"
+	BuiltinToolScheduleWakeup  BuiltinTool = "ScheduleWakeup"
 )
 
 // Rule builds a permission rule for the tool, e.g. BuiltinToolBash.Rule("npm test:*") → "Bash(npm test:*)".

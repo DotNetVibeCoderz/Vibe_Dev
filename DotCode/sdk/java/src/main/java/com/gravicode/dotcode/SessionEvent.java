@@ -69,6 +69,12 @@ public sealed interface SessionEvent {
         public String type() { return "subagent.completed"; }
     }
 
+    /** A background shell/agent/monitor or scheduled prompt changed state. */
+    record BackgroundTaskEvent(String sessionId, String parentToolUseId, String taskId, String kind, String status,
+                               String description, String summary) implements SessionEvent {
+        public String type() { return "background.task"; }
+    }
+
     record ContextCompactedEvent(String sessionId, String parentToolUseId, long tokensBefore, long tokensAfter,
                                  boolean automatic) implements SessionEvent {
         public String type() { return "context.compacted"; }
@@ -150,6 +156,8 @@ public sealed interface SessionEvent {
             case "subagent.completed":
                 return new SubagentCompletedEvent(sid, pid, Wire.str(m, "toolUseId"), Wire.str(m, "agentType"), Usage.fromWire(Wire.obj(m, "usage")),
                         Wire.lng(m, "durationMs"), (int) Wire.num(m, "toolUses"));
+            case "background.task":
+                return new BackgroundTaskEvent(sid, pid, Wire.str(m, "taskId"), Wire.str(m, "kind"), Wire.str(m, "status"), Wire.str(m, "description"), Wire.str(m, "summary"));
             case "context.compacted":
                 return new ContextCompactedEvent(sid, pid, Wire.lng(m, "tokensBefore"), Wire.lng(m, "tokensAfter"), Wire.bool(m, "automatic"));
             case "usage.updated":

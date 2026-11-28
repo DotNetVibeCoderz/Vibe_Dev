@@ -122,6 +122,16 @@ pub enum SessionEventData {
         duration_ms: i64,
         tool_uses: i64,
     },
+    /// A background shell/agent/monitor or scheduled prompt changed state.
+    #[serde(rename = "background.task", rename_all = "camelCase")]
+    BackgroundTask {
+        task_id: String,
+        kind: String,
+        status: String,
+        description: String,
+        #[serde(default)]
+        summary: Option<String>,
+    },
     #[serde(rename = "context.compacted", rename_all = "camelCase")]
     ContextCompacted {
         tokens_before: i64,

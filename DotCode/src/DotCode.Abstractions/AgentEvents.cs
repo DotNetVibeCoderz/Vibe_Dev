@@ -27,6 +27,7 @@ namespace DotCode.Abstractions;
 [JsonDerivedType(typeof(ErrorEvent), "error")]
 [JsonDerivedType(typeof(ModeChangedEvent), "mode.changed")]
 [JsonDerivedType(typeof(TurnCompletedEvent), "turn.completed")]
+[JsonDerivedType(typeof(BackgroundTaskEvent), "background.task")]
 public abstract record AgentEvent
 {
     public string? SessionId { get; init; }
@@ -72,6 +73,10 @@ public enum NoticeLevel { Info, Warning, Error }
 public sealed record NoticeEvent(NoticeLevel Level, string Text) : AgentEvent;
 public sealed record ErrorEvent(string Code, string Message, bool Retryable) : AgentEvent;
 public sealed record ModeChangedEvent(string Mode) : AgentEvent;
+/// <summary>A background task (shell, agent, monitor) or scheduled job changed state. Kind: shell | agent | monitor |
+/// schedule; Status: running | completed | failed | stopped | notified | scheduled | fired | deleted.</summary>
+public sealed record BackgroundTaskEvent(string TaskId, string Kind, string Status, string Description, string? Summary) : AgentEvent;
+
 public sealed record TurnCompletedEvent(StopReason StopReason, string ResultText, Usage Usage, decimal CostUsd, long DurationMs, int NumModelCalls, bool IsError) : AgentEvent;
 
 // ---------- Interaction contracts (engine -> host callbacks) ----------

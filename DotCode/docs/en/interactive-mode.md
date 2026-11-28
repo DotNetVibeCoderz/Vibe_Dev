@@ -86,6 +86,8 @@ Large pastes collapse into `[Pasted text #1 +42 lines]`, like Claude Code.
 | `/agents`, `/skills`, `/hooks` | List subagents, skills, hooks |
 | `/plugin` | List plugins; `install`, `remove`, `enable`, `disable`, `marketplace add` |
 | `/todos`, `/bashes` | Todo list; background shells (`/bashes kill <id>`) |
+| `/tasks` | Background shells, agents, monitors and scheduled prompts (`/tasks stop <id>`) |
+| `/loop [interval] <prompt>` | Repeat a prompt every interval (`5m`, `1h`), or self-paced without one; `/loop stop` ends it — see [Background work](tools.md#background-work-and-notifications) |
 | `/review`, `/security-review` | Review the current changes |
 | `/status`, `/doctor` | Session status; installation diagnostics |
 | `/about` | Version and credits |

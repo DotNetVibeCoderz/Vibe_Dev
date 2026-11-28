@@ -183,7 +183,9 @@ public sealed class PermissionEngine
     {
         var toolMatches = rule.MatchesTool(tool.Name) ||
                           target.Kind == PermissionKind.ReadFile && rule.Tool == "Read" ||
-                          target.Kind == PermissionKind.EditFile && rule.Tool is "Edit" or "Write";
+                          target.Kind == PermissionKind.EditFile && rule.Tool is "Edit" or "Write" ||
+                          // Monitor runs a shell command: Bash rules (allow and deny) apply to it as well.
+                          target.Kind == PermissionKind.Shell && tool.Name == "Monitor" && rule.Tool == "Bash";
         if (!toolMatches) return false;
         if (rule.Specifier is null) return true;
         var value = target.Value;

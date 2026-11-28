@@ -31,6 +31,14 @@ export const BuiltinTool = {
   TaskList: "TaskList",
   TaskGet: "TaskGet",
   ToolSearch: "ToolSearch",
+  Monitor: "Monitor",
+  TaskOutput: "TaskOutput",
+  TaskStop: "TaskStop",
+  SendMessage: "SendMessage",
+  CronCreate: "CronCreate",
+  CronList: "CronList",
+  CronDelete: "CronDelete",
+  ScheduleWakeup: "ScheduleWakeup",
 } as const;
 export type BuiltinToolName = (typeof BuiltinTool)[keyof typeof BuiltinTool];
 
@@ -80,6 +88,7 @@ export interface SessionEventMap {
   "todo.updated": { todos: TodoItem[] };
   "subagent.started": { toolUseId: string; agentType: string; description: string; model: string };
   "subagent.completed": { toolUseId: string; agentType: string; usage: Usage; durationMs: number; toolUses: number };
+  "background.task": { taskId: string; kind: "shell" | "agent" | "monitor" | "schedule"; status: string; description: string; summary?: string | null };
   "context.compacted": { tokensBefore: number; tokensAfter: number; automatic: boolean };
   "usage.updated": { turnUsage: Usage; sessionUsage: Usage; sessionCostUsd: number; contextTokens: number; contextWindow: number };
   "model.changed": { model: string };

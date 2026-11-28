@@ -11,6 +11,8 @@ dotcode -p "/review" --output-format json
 dotcode -c -p "sekarang tambahkan test-nya"      # lanjutkan sesi terakhir
 ```
 
+Bila turn memulai shell atau agent latar belakang (`run_in_background`), `-p` menunggunya dan membiarkan model menangani notifikasinya sebelum mencetak hasil akhir; stderr menampilkan `Waiting for N background tasks…`. Monitor tidak ditunggu. Lihat [Pekerjaan latar belakang](tools.md#pekerjaan-latar-belakang-dan-notifikasi).
+
 ## Format output
 
 | Format | Output |

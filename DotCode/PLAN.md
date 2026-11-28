@@ -34,11 +34,16 @@
 
 ## v0.6 — Background work & automation (closes M5)
 
-- Background agents and bash, `/tasks`, `/bg`; `SendMessage` / `ListAgents` between sessions.
-- `Monitor` tool (stream events from a background process).
-- `/loop` (fixed interval and self-paced) and local scheduled tasks (`CronCreate`/`ScheduleWakeup` equivalents).
-- Unattended retry (bounded waits on 429/529), workflows, built-in `/code-review`.
-- More hook events: `ConfigChange`, `CwdChanged`, `FileChanged`, `InstructionsLoaded`, `WorktreeCreate`/`WorktreeRemove`, `TaskCreated`/`TaskCompleted`, `PreSkillShellCommand`; `mcp_tool` hook type.
+| # | Item | Status |
+|---|---|---|
+| 1 | Background agents and bash with completion notifications, `/tasks`, `SendMessage`, `TaskOutput`/`TaskStop` | ✅ |
+| 2 | `Monitor` tool (stream events from a background process) | ✅ |
+| 3 | `/loop` (fixed interval and self-paced) and session-scoped scheduled prompts (`CronCreate`/`CronList`/`CronDelete`, `ScheduleWakeup`) | ✅ |
+| 4 | `/bg` (send the running turn to the background); `ListAgents` / messages between local sessions | ⏳ |
+| 5 | Unattended retry (bounded waits on 429/529), workflows, built-in `/code-review` | ⏳ |
+| 6 | More hook events (below) and the `mcp_tool` hook type | ⏳ |
+
+More hook events: `ConfigChange`, `CwdChanged`, `FileChanged`, `InstructionsLoaded`, `WorktreeCreate`/`WorktreeRemove`, `TaskCreated`/`TaskCompleted`, `PreSkillShellCommand`; `mcp_tool` hook type.
 
 ## v0.7 — MCP, plugins, observability
 

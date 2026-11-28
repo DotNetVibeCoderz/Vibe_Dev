@@ -22,6 +22,8 @@ internal sealed partial class App
         ("add-dir", "Add a new working directory", true),
         ("agents", "List available subagents", false),
         ("bashes", "List and manage background shells", false),
+        ("tasks", "List background tasks (shells, agents, monitors) and scheduled prompts · /tasks stop <id>", false),
+        ("loop", "Run a prompt repeatedly: /loop [interval] <prompt> (no interval: self-paced) · /loop stop", true),
         ("clear", "Clear conversation history and free up context", false),
         ("btw", "Ask a quick side question without interrupting the current task (no tools, not saved)", true),
         ("compact", "Clear history but keep a summary in context. Optional: /compact [instructions]", false),
@@ -484,11 +486,39 @@ internal sealed partial class App
                 var ba = args.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 if (ba.Length == 2 && ba[0] == "kill")
                 {
-                    Out([_runtime.BackgroundShells.Kill(ba[1]) ? $"Killed {ba[1]}" : $"No shell {ba[1]}"]);
+                    Out([_runtime.Background.Stop(ba[1]) || _runtime.BackgroundShells.Kill(ba[1]) ? $"Killed {ba[1]}" : $"No shell {ba[1]}"]);
                     return true;
                 }
                 var shells = _runtime.BackgroundShells.Shells;
                 Out(shells.Count == 0 ? [t.Dim("No background shells")] : shells.Select(s => $"{t.B(s.Id)} {t.Dim(s.Status)} {TextUtil.FirstLine(s.Command, w - 30)}"));
+                return true;
+
+            case "tasks":
+            {
+                Echo();
+                var ta = args.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (ta.Length == 2 && ta[0] is "stop" or "kill")
+                {
+                    var stopped = _runtime.Background.Stop(ta[1]) || _runtime.BackgroundShells.Kill(ta[1]) || _session.Scheduler.Remove(ta[1]);
+                    Out([stopped ? $"Stopped {ta[1]}" : $"No running task {ta[1]}"]);
+                    return true;
+                }
+                var lines = new List<string>();
+                foreach (var bt in _runtime.Background.List())
+                {
+                    var age = TextUtil.FormatDuration((bt.EndedAt ?? DateTimeOffset.UtcNow) - bt.StartedAt);
+                    var status = bt.IsRunning ? t.C(bt.Status, _theme.Success) : t.Dim(bt.Status);
+                    lines.Add($"{t.B(bt.Id)} {status} {t.Dim(age)} {TextUtil.FirstLine(bt.Description, w - 40)}");
+                }
+                foreach (var j in _session.Scheduler.Jobs)
+                    lines.Add($"{t.B(j.Id)} {t.Dim($"scheduled · next {j.NextRun.ToLocalTime():HH:mm:ss}")} {TextUtil.FirstLine(j.Prompt, w - 40)}");
+                Out(lines.Count == 0 ? [t.Dim("No background tasks")] : [.. lines, t.Dim("/tasks stop <id> to stop one")]);
+                return true;
+            }
+
+            case "loop":
+                Echo();
+                StartLoop(args);
                 return true;
 
             case "rename":

@@ -104,6 +104,14 @@ pub enum BuiltinTool {
     TaskList,
     TaskGet,
     ToolSearch,
+    Monitor,
+    TaskOutput,
+    TaskStop,
+    SendMessage,
+    CronCreate,
+    CronList,
+    CronDelete,
+    ScheduleWakeup,
 }
 
 impl BuiltinTool {
@@ -133,6 +141,14 @@ impl BuiltinTool {
             BuiltinTool::TaskList => "TaskList",
             BuiltinTool::TaskGet => "TaskGet",
             BuiltinTool::ToolSearch => "ToolSearch",
+            BuiltinTool::Monitor => "Monitor",
+            BuiltinTool::TaskOutput => "TaskOutput",
+            BuiltinTool::TaskStop => "TaskStop",
+            BuiltinTool::SendMessage => "SendMessage",
+            BuiltinTool::CronCreate => "CronCreate",
+            BuiltinTool::CronList => "CronList",
+            BuiltinTool::CronDelete => "CronDelete",
+            BuiltinTool::ScheduleWakeup => "ScheduleWakeup",
         }
     }
 

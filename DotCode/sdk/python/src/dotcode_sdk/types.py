@@ -38,6 +38,14 @@ class BuiltinTool(str, enum.Enum):
     TASK_LIST = "TaskList"
     TASK_GET = "TaskGet"
     TOOL_SEARCH = "ToolSearch"
+    MONITOR = "Monitor"
+    TASK_OUTPUT = "TaskOutput"
+    TASK_STOP = "TaskStop"
+    SEND_MESSAGE = "SendMessage"
+    CRON_CREATE = "CronCreate"
+    CRON_LIST = "CronList"
+    CRON_DELETE = "CronDelete"
+    SCHEDULE_WAKEUP = "ScheduleWakeup"
 
     def __str__(self) -> str:
         return self.value

@@ -26,6 +26,8 @@ public sealed class RuntimeOptions
     public string? Effort { get; set; }
     public string? OutputStyle { get; set; }
     public bool PersistSession { get; set; } = true;
+    /// <summary>A host runs scheduled prompts and idle notification turns (the TUI); enables CronCreate/ScheduleWakeup.</summary>
+    public bool Interactive { get; set; }
     public bool Verbose { get; set; }
     public bool Debug { get; set; }
     /// <summary>Skip loading MCP servers entirely (fast startup, tests).</summary>

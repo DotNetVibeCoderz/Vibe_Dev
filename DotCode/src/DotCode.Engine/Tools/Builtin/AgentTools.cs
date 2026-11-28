@@ -86,6 +86,7 @@ public sealed class AgentTool : Tool
           "subagent_type":{"type":"string","description":"The type of specialized agent to use (default general-purpose)"},
           "model":{"type":"string","description":"Optional model override (role or provider:model)"},
           "effort":{"type":"string","enum":["low","medium","high","xhigh"],"description":"Optional reasoning effort for the subagent (defaults to the agent definition's, then the subagent default, then yours)"},
+          "run_in_background":{"type":"boolean","description":"Run the agent in the background: you get its id immediately and its report arrives later as a <task-notification>. Use SendMessage to give it follow-ups, TaskStop to stop it"},
           "isolation":{"type":"string","enum":["worktree"],"description":"Run the subagent in a fresh git worktree (isolated checkout on its own branch); unchanged worktrees are removed automatically"}},
          "required":["description","prompt"]}
         """);
@@ -122,7 +123,9 @@ public sealed class AgentTool : Tool
             catch (InvalidOperationException ex) { return ToolResult.Error($"Could not create a git worktree for the subagent: {ex.Message}"); }
         }
 
-        await using var child = session.CreateSubagent(def, ctx.ToolUseId, model, worktree);
+        var background = input.GetBool("run_in_background") == true && !session.IsSubagent;
+        var child = session.CreateSubagent(def, ctx.ToolUseId, model, worktree);
+        await using var disposeChild = background ? null : child;
         if (AgentRuntime.ParseEffort(input.GetString("effort") ?? def.Effort ?? session.Runtime.Settings.SubagentEffort) is { } effort) child.Effort = effort;
         var sw = Stopwatch.StartNew();
         session.Emit(new SubagentStartedEvent(ctx.ToolUseId, type, Str(input, "description"), model.Qualified));
@@ -140,6 +143,26 @@ public sealed class AgentTool : Tool
             if (hook.Block) return ToolResult.Error($"SubagentStart hook blocked the subagent: {hook.Reason}");
             startContext.AddRange(hook.AdditionalContext);
         }
+        List<ContentPart>? extra = startContext.Count == 0 ? null : [new TextPart("<system-reminder>\nSubagentStart hook context:\n" + string.Join("\n", startContext) + "\n</system-reminder>")];
+        if (background)
+        {
+            // Its stream stays out of the parent's transcript; the report comes back as a notification.
+            child.Sink = new DelegateEventSink(_ => { });
+            var registry = session.Runtime.Background;
+            var cts = new CancellationTokenSource();
+            var task = registry.Add(new Background.BackgroundTask
+            {
+                Id = registry.NextId(Background.BackgroundKind.Agent), Kind = Background.BackgroundKind.Agent, Description = Str(input, "description"),
+                Owner = session.Root, Agent = child, AgentType = type, StopAction = cts.Cancel,
+            });
+            BackgroundAgents.Run(task, Str(input, "prompt"), extra, cts.Token, onFinished: () =>
+            {
+                session.Emit(new SubagentCompletedEvent(ctx.ToolUseId, type, child.TotalUsage, sw.ElapsedMilliseconds, 0));
+                return worktree is not null ? FinishWorktree(worktree) : "";
+            });
+            return ToolResult.Ok($"Agent started in the background with ID: {task.Id}. Its report arrives as a <task-notification> when it finishes; continue with other work meanwhile and don't poll. Use SendMessage(to=\"{task.Id}\") for follow-ups and TaskStop to stop it.",
+                $"Running in background ({task.Id})", display: "");
+        }
         var toolUses = 0;
         var before = child.Sink;
         child.Sink = new DelegateEventSink(e =>
@@ -151,7 +174,6 @@ public sealed class AgentTool : Tool
         string? worktreeNote = null;
         try
         {
-            List<ContentPart>? extra = startContext.Count == 0 ? null : [new TextPart("<system-reminder>\nSubagentStart hook context:\n" + string.Join("\n", startContext) + "\n</system-reminder>")];
             result = await child.RunTurnAsync(Str(input, "prompt"), extra, ct).ConfigureAwait(false);
         }
         finally

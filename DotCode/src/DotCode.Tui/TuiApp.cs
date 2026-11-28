@@ -51,6 +51,7 @@ public static partial class TuiApp
 {
     public static async Task<int> RunAsync(RuntimeOptions options, TuiLaunch launch)
     {
+        options.Interactive = true;
         if (Console.IsInputRedirected || Console.IsOutputRedirected)
         {
             Console.Error.WriteLine("Interactive mode needs a terminal. Use -p/--print for non-interactive use.");
@@ -250,8 +251,7 @@ internal sealed partial class App : IInteractionHandler
                 // Like Claude Code, the whimsical verb changes as the work goes on.
                 if (_busy && (DateTime.UtcNow - _verbChangedAt).TotalSeconds > 15) RotateVerb();
                 if (_flash is not null && DateTime.UtcNow > _flashUntil) { _flash = null; _dirty = true; }
-                if (!_busy && _modal is null && _input.IsEmpty && _session.IdleCompactionDue(DateTimeOffset.UtcNow))
-                    StartTurn(async ct => { await _session.CompactIfIdleAsync(ct).ConfigureAwait(false); return (TurnResult?)null; }, showSpinner: true);
+                if (!_busy && _modal is null && _input.IsEmpty && _queued.Count == 0) RunIdleWork();
                 break;
             case TurnDoneUiEvent d:
                 OnTurnDone(d.Result, d.Error);
@@ -370,6 +370,10 @@ internal sealed partial class App : IInteractionHandler
                 break;
             case NoticeEvent n:
                 Commit(_blocks.Notice(n.Level, n.Text, w));
+                break;
+            case BackgroundTaskEvent bt when bt.Status is "completed" or "failed" or "stopped":
+                Commit(_blocks.Notice(bt.Status == "failed" ? NoticeLevel.Warning : NoticeLevel.Info,
+                    $"{bt.TaskId} {bt.Status}: {bt.Description}{(bt.Summary is { Length: > 0 } s ? " — " + s : "")}", w));
                 break;
             case ErrorEvent err:
                 Commit(_blocks.ErrorBlock($"API Error: {err.Message}", w));
@@ -514,6 +518,78 @@ internal sealed partial class App : IInteractionHandler
         Commit(_blocks.User(text, w));
         var images = TakePastedImages(text);
         StartTurn(ct => _session.RunTurnAsync(text, images, ct));
+    }
+
+    /// <summary>Work that starts on its own while the prompt is idle: background notifications (finished shells, agents,
+    /// monitor output) become a turn, then due scheduled prompts (/loop, CronCreate, ScheduleWakeup), then idle
+    /// compaction.</summary>
+    private void RunIdleWork()
+    {
+        if (_session.HasInbox)
+        {
+            StartTurn(ct => _session.RunInboxTurnAsync(ct));
+            return;
+        }
+        if (_session.Scheduler.TryDequeue(out var fire) && fire is not null)
+        {
+            if (fire.Job.Kind == "wakeup" || fire.Job.Kind == "loop" && _session.LoopPrompt is not null) DeliverLoopReminder();
+            Commit([_theme.Dim($"⏰ {fire.Job.Id} ({fire.Job.Kind})")]);
+            Submit(fire.Prompt);
+            return;
+        }
+        if (_session.IdleCompactionDue(DateTimeOffset.UtcNow))
+            StartTurn(async ct => { await _session.CompactIfIdleAsync(ct).ConfigureAwait(false); return (TurnResult?)null; }, showSpinner: true);
+    }
+
+    /// <summary>Self-paced /loop: reminds the model to schedule (or stop) the next iteration.</summary>
+    private void DeliverLoopReminder() => _session.Deliver(
+        "<system-reminder>\nThis turn is an iteration of a self-paced /loop. When you are done with this iteration, call ScheduleWakeup with the loop prompt to schedule the next one (pick delaySeconds from what you are waiting for), or ScheduleWakeup(stop=true) when the task is finished or no longer needs repeating.\n</system-reminder>");
+
+    /// <summary>/loop [interval] prompt · /loop stop · /loop (list).</summary>
+    private void StartLoop(string args)
+    {
+        var t = _theme;
+        args = args.Trim();
+        var scheduler = _session.Scheduler;
+        if (args is "stop" or "off")
+        {
+            _session.LoopPrompt = null;
+            var n = scheduler.RemoveKind("loop", "wakeup");
+            Commit([n > 0 ? "Loop stopped" : t.Dim("No loop is running")]);
+            return;
+        }
+        if (args.Length == 0)
+        {
+            var jobs = scheduler.Jobs;
+            Commit(jobs.Count == 0 ? [t.Dim("No loops or scheduled prompts · usage: /loop [5m] <prompt> · /loop stop")]
+                : [.. jobs.Select(j => $"{t.B(j.Id)} {t.Dim($"next {j.NextRun.ToLocalTime():HH:mm:ss}")} {Engine.Util.TextUtil.FirstLine(j.Prompt, _screen.ContentWidth - 30)}")]);
+            return;
+        }
+        var first = args.Split(' ', 2);
+        if (TryParseInterval(first[0], out var every) && first.Length == 2)
+        {
+            if (every < TimeSpan.FromMinutes(1)) every = TimeSpan.FromMinutes(1);
+            scheduler.RemoveKind("loop", "wakeup");
+            _session.LoopPrompt = null;
+            var job = scheduler.Add("loop", first[1].Trim(), DateTimeOffset.UtcNow, interval: every, recurring: true);
+            Commit([$"Looping every {Engine.Util.TextUtil.FormatDuration(every)}: {Engine.Util.TextUtil.FirstLine(job.Prompt, _screen.ContentWidth - 30)} {t.Dim("(/loop stop to end)")}"]);
+            scheduler.Tick(DateTimeOffset.UtcNow);
+            return;
+        }
+        // No interval: the model paces itself with ScheduleWakeup.
+        scheduler.RemoveKind("loop", "wakeup");
+        _session.LoopPrompt = args;
+        Commit([$"Self-paced loop: {Engine.Util.TextUtil.FirstLine(args, _screen.ContentWidth - 30)} {t.Dim("(the model schedules each iteration · /loop stop to end)")}"]);
+        DeliverLoopReminder();
+        Submit(args);
+    }
+
+    internal static bool TryParseInterval(string s, out TimeSpan span)
+    {
+        span = default;
+        if (s.Length < 2 || !int.TryParse(s[..^1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) || n <= 0) return false;
+        span = s[^1] switch { 's' => TimeSpan.FromSeconds(n), 'm' => TimeSpan.FromMinutes(n), 'h' => TimeSpan.FromHours(n), 'd' => TimeSpan.FromDays(n), _ => default };
+        return span > TimeSpan.Zero;
     }
 
     /// <summary>The pasted images the prompt still references (a deleted placeholder drops its image).</summary>

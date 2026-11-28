@@ -190,6 +190,7 @@ internal sealed class ServerSession : IAsyncDisposable
                 var result = await h.Session.RunTurnAsync(expanded.Prompt, attachments, h.TurnCts.Token).ConfigureAwait(false);
                 h.TurnCts.Dispose();
                 h.TurnCts = null;
+                if (h.Session.HasInbox) _ = RunInboxIfIdleAsync(h); // notifications that arrived after its last model call
                 return DotCodeJson.Build(w =>
                 {
                     w.WriteStartObject();
@@ -454,6 +455,7 @@ internal sealed class ServerSession : IAsyncDisposable
 
         var hosted = new Hosted(runtime, session);
         _sessions[sessionId] = hosted;
+        session.InboxDelivered += () => _ = RunInboxIfIdleAsync(hosted);
         // No UI tick here: a watcher compacts idle conversations before a 1h prompt cache expires.
         var life = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token, hosted.Life.Token);
         _ = session.RunIdleCompactionWatcherAsync(life.Token).ContinueWith(_ => life.Dispose(), TaskScheduler.Default);
@@ -484,6 +486,23 @@ internal sealed class ServerSession : IAsyncDisposable
         foreach (var t in session.GetTools()) w.WriteStringValue(t.Name);
         w.WriteEndArray();
         w.WriteEndObject();
+    }
+
+    /// <summary>A background notification for an idle session runs a turn right away; the client sees it through the
+    /// event stream (a turn that is running picks the notification up by itself).</summary>
+    private async Task RunInboxIfIdleAsync(Hosted h)
+    {
+        await Task.Delay(200).ConfigureAwait(false); // let a turn that is just finishing take it
+        if (h.Session.IsBusy || !h.Session.HasInbox || h.Life.IsCancellationRequested) return;
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token, h.Life.Token);
+            h.TurnCts = cts;
+            await h.Session.RunInboxTurnAsync(cts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { h.Session.Emit(new NoticeEvent(NoticeLevel.Warning, $"Background notification turn failed: {ex.Message}")); }
+        finally { h.TurnCts = null; }
     }
 
     public async ValueTask DisposeAsync()

@@ -17,6 +17,7 @@ const (
 	EventSubagentStarted        SessionEventType = "subagent.started"
 	EventSubagentCompleted      SessionEventType = "subagent.completed"
 	EventContextCompacted       SessionEventType = "context.compacted"
+	EventBackgroundTask         SessionEventType = "background.task"
 	EventUsageUpdated           SessionEventType = "usage.updated"
 	EventModelChanged           SessionEventType = "model.changed"
 	EventModelFallback          SessionEventType = "model.fallback"
@@ -118,6 +119,15 @@ type SubagentCompletedData struct {
 	DurationMs int64  `json:"durationMs"`
 	ToolUses   int    `json:"toolUses"`
 }
+
+// BackgroundTaskData: a background shell/agent/monitor or scheduled prompt changed state.
+type BackgroundTaskData struct {
+	TaskID      string  `json:"taskId"`
+	Kind        string  `json:"kind"`
+	Status      string  `json:"status"`
+	Description string  `json:"description"`
+	Summary     *string `json:"summary,omitempty"`
+}
 type ContextCompactedData struct {
 	TokensBefore int64 `json:"tokensBefore"`
 	TokensAfter  int64 `json:"tokensAfter"`
@@ -180,6 +190,7 @@ func (*TodoUpdatedData) eventType() SessionEventType            { return EventTo
 func (*SubagentStartedData) eventType() SessionEventType        { return EventSubagentStarted }
 func (*SubagentCompletedData) eventType() SessionEventType      { return EventSubagentCompleted }
 func (*ContextCompactedData) eventType() SessionEventType       { return EventContextCompacted }
+func (*BackgroundTaskData) eventType() SessionEventType         { return EventBackgroundTask }
 func (*UsageUpdatedData) eventType() SessionEventType           { return EventUsageUpdated }
 func (*ModelChangedData) eventType() SessionEventType           { return EventModelChanged }
 func (*ModelFallbackData) eventType() SessionEventType          { return EventModelFallback }
@@ -214,6 +225,8 @@ func newEventData(t SessionEventType) SessionEventData {
 		return &SubagentCompletedData{}
 	case EventContextCompacted:
 		return &ContextCompactedData{}
+	case EventBackgroundTask:
+		return &BackgroundTaskData{}
 	case EventUsageUpdated:
 		return &UsageUpdatedData{}
 	case EventModelChanged:

@@ -24,7 +24,15 @@ public enum BuiltinTool {
     TASK_UPDATE("TaskUpdate"),
     TASK_LIST("TaskList"),
     TASK_GET("TaskGet"),
-    TOOL_SEARCH("ToolSearch");
+    TOOL_SEARCH("ToolSearch"),
+    MONITOR("Monitor"),
+    TASK_OUTPUT("TaskOutput"),
+    TASK_STOP("TaskStop"),
+    SEND_MESSAGE("SendMessage"),
+    CRON_CREATE("CronCreate"),
+    CRON_LIST("CronList"),
+    CRON_DELETE("CronDelete"),
+    SCHEDULE_WAKEUP("ScheduleWakeup");
 
     private final String value;
 

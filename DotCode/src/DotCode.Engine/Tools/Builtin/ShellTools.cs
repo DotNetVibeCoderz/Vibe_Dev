@@ -48,13 +48,12 @@ public abstract class ShellToolBase : Tool
     public override (string Title, string? Detail, string? Diff) DescribeForPermission(JsonElement input, AgentSession s) =>
         ($"{ShellName} command", input.GetString("description"), null);
 
-    public override async Task<ToolResult> ExecuteAsync(JsonElement input, ToolContext ctx, CancellationToken ct)
-    {
-        var command = Str(input, "command");
-        var session = ctx.Session;
-        var cwd = ShellState.GetCwd(session);
-        var timeout = Math.Clamp((int)(input.GetProp("timeout")?.GetDouble() ?? DefaultTimeoutMs), 1000, MaxTimeoutMs);
+    /// <summary>A shell command ready to start: process, temp script and sandbox plan (or an error for the model).</summary>
+    public sealed record Prepared(ProcessStartInfo Psi, string Script, SandboxPlan Sandbox);
 
+    public async Task<(Prepared? Prepared, string? Error)> PrepareAsync(AgentSession session, string command, bool disableSandbox, CancellationToken ct)
+    {
+        var cwd = ShellState.GetCwd(session);
         var script = Path.Combine(Path.GetTempPath(), $"dotcode-{Guid.NewGuid():n}{ScriptExtension}");
         await File.WriteAllTextAsync(script, BuildScript(command, cwd), new UTF8Encoding(ScriptExtension == ".ps1"), ct).ConfigureAwait(false);
         var psi = CreateProcess(script, cwd);
@@ -64,19 +63,30 @@ public abstract class ShellToolBase : Tool
         psi.Environment["PAGER"] = "cat";
         psi.Environment["GIT_EDITOR"] = "true";
 
-        var sandbox = ShellSandbox.Plan(session, command, input.GetBool("dangerously_disable_sandbox") == true);
+        var sandbox = ShellSandbox.Plan(session, command, disableSandbox);
         if (!sandbox.Active && sandbox.UnsandboxedReason == "no sandbox available on this system" && session.Runtime.Settings.Sandbox?.FailIfUnavailable == true)
         {
             try { File.Delete(script); } catch (IOException) { }
-            return ToolResult.Error("The sandbox is enabled with failIfUnavailable, but no sandbox is available on this system (Linux needs bubblewrap with unprivileged user namespaces, macOS needs sandbox-exec). The command was not run.");
+            return (null, "The sandbox is enabled with failIfUnavailable, but no sandbox is available on this system (Linux needs bubblewrap with unprivileged user namespaces, macOS needs sandbox-exec). The command was not run.");
         }
         sandbox.Apply(psi);
         if (sandbox.Active) psi.Environment["DOTCODE_SANDBOX"] = sandbox.Kind.ToString().ToLowerInvariant();
+        return (new Prepared(psi, script, sandbox), null);
+    }
+
+    public override async Task<ToolResult> ExecuteAsync(JsonElement input, ToolContext ctx, CancellationToken ct)
+    {
+        var command = Str(input, "command");
+        var session = ctx.Session;
+        var timeout = Math.Clamp((int)(input.GetProp("timeout")?.GetDouble() ?? DefaultTimeoutMs), 1000, MaxTimeoutMs);
+        var (prepared, error) = await PrepareAsync(session, command, input.GetBool("dangerously_disable_sandbox") == true, ct).ConfigureAwait(false);
+        if (prepared is null) return ToolResult.Error(error!);
+        var (psi, script, sandbox) = prepared;
 
         if (input.GetBool("run_in_background") == true)
         {
-            var id = session.Runtime.BackgroundShells.Start(psi, command, script, sandbox);
-            return ToolResult.Ok($"Command running in background with ID: {id}. Use BashOutput with bash_id=\"{id}\" to read its output, and KillShell to stop it.", $"Running in background ({id})");
+            var id = StartBackground(session, prepared, command);
+            return ToolResult.Ok($"Command running in background with ID: {id}. You will be notified when it finishes; meanwhile use BashOutput with bash_id=\"{id}\" to read its output, and KillShell to stop it.", $"Running in background ({id})");
         }
 
         var lastProgress = Stopwatch.StartNew();
@@ -119,6 +129,34 @@ public abstract class ShellToolBase : Tool
         {
             try { File.Delete(script); } catch (IOException) { }
         }
+    }
+
+    /// <summary>Starts a background shell registered as a background task: its owner gets a notification with the
+    /// tail of the output when it exits (not when it was killed).</summary>
+    public static string StartBackground(AgentSession session, Prepared prepared, string command)
+    {
+        var runtime = session.Runtime;
+        var id = runtime.BackgroundShells.ReserveId();
+        var task = runtime.Background.Add(new Background.BackgroundTask
+        {
+            Id = id, Kind = Background.BackgroundKind.Shell, Description = TextUtil.FirstLine(command, 120), Owner = session.Root,
+            StopAction = () => runtime.BackgroundShells.Kill(id),
+        });
+        runtime.BackgroundShells.Start(prepared.Psi, command, prepared.Script, prepared.Sandbox, id, onExit: shell =>
+        {
+            string tail;
+            lock (shell.Output)
+            {
+                var lines = shell.Output.ToString().TrimEnd().Split('\n');
+                tail = TextUtil.Truncate(string.Join('\n', lines.TakeLast(20)), 3000);
+            }
+            var exit = shell.ExitCode;
+            var status = exit == 0 ? "completed" : "failed";
+            runtime.Background.Complete(task, status, tail, Background.BackgroundRegistry.Notification(task, status,
+                $"Background command \"{task.Description}\" {(exit == 0 ? "completed" : "failed")} (exit code {exit})",
+                tail.Length > 0 ? "Last output lines:\n" + tail : null));
+        });
+        return id;
     }
 
     private static string ExtractCwd(string output, AgentSession session)
@@ -252,6 +290,7 @@ public sealed class BackgroundShellManager
         public string? ScriptPath { get; init; }
         public string Status => Process.HasExited ? (Killed ? "killed" : $"completed (exit code {SafeExit()})") : "running";
         public bool Killed { get; set; }
+        public int ExitCode => SafeExit();
         private int SafeExit() { try { return Process.ExitCode; } catch { return -1; } }
     }
 
@@ -260,7 +299,13 @@ public sealed class BackgroundShellManager
 
     public IReadOnlyCollection<Shell> Shells => [.. _shells.Values.OrderBy(s => s.Started)];
 
-    public string Start(ProcessStartInfo psi, string command, string? scriptPath, SandboxPlan? sandbox = null)
+    /// <summary>Reserves the next shell id so callers can register it before the process starts.</summary>
+    public string ReserveId() => $"bash_{Interlocked.Increment(ref _counter)}";
+
+    /// <summary>Starts a background shell. <paramref name="onLine"/> sees every output line (Monitor);
+    /// <paramref name="onExit"/> runs once all output has been read, unless the shell was killed.</summary>
+    public string Start(ProcessStartInfo psi, string command, string? scriptPath, SandboxPlan? sandbox = null, string? id = null,
+        Action<Shell>? onExit = null, Action<string>? onLine = null)
     {
         psi.RedirectStandardOutput = true;
         psi.RedirectStandardError = true;
@@ -270,7 +315,7 @@ public sealed class BackgroundShellManager
         psi.StandardOutputEncoding = Encoding.UTF8;
         psi.StandardErrorEncoding = Encoding.UTF8;
         var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        var id = $"bash_{Interlocked.Increment(ref _counter)}";
+        id ??= ReserveId();
         var shell = new Shell { Id = id, Command = command, Process = process, ScriptPath = scriptPath };
         void OnData(string? line)
         {
@@ -280,9 +325,20 @@ public sealed class BackgroundShellManager
                 if (shell.Output.Length > 5_000_000) shell.Output.Remove(0, 1_000_000);
                 shell.Output.Append(line).Append('\n');
             }
+            onLine?.Invoke(line);
         }
         process.OutputDataReceived += (_, e) => OnData(e.Data);
         process.ErrorDataReceived += (_, e) => OnData(e.Data);
+        process.Exited += (_, _) =>
+        {
+            if (scriptPath is not null) try { File.Delete(scriptPath); } catch (IOException) { }
+            if (onExit is null) return;
+            _ = Task.Run(() =>
+            {
+                try { process.WaitForExit(); } catch (InvalidOperationException) { } // flushes the async output readers
+                if (!shell.Killed) onExit(shell);
+            });
+        };
         process.Start();
         // The job (Windows sandbox) lives until the shell exits; closing it kills anything left in the tree.
         if (sandbox?.OnStarted(process) is { } job) process.Exited += (_, _) => job.Dispose();
@@ -359,7 +415,8 @@ public sealed class KillShellTool : Tool
     public override Task<ToolResult> ExecuteAsync(JsonElement input, ToolContext ctx, CancellationToken ct)
     {
         var id = Str(input, "shell_id", Str(input, "bash_id"));
-        return Task.FromResult(ctx.Session.Runtime.BackgroundShells.Kill(id)
+        var runtime = ctx.Session.Runtime;
+        return Task.FromResult(runtime.Background.Stop(id) || runtime.BackgroundShells.Kill(id)
             ? ToolResult.Ok($"Successfully killed shell: {id}", $"Killed {id}")
             : ToolResult.Error($"No background shell with id {id}"));
     }

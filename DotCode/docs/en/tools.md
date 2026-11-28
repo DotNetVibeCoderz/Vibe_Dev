@@ -14,12 +14,16 @@
 | `Bash` | Run bash (Git Bash on Windows); persistent working directory; timeouts; background runs | read-only commands only | ✔ |
 | `PowerShell` | Run PowerShell (Windows PowerShell or pwsh) | read-only commands only | ✔ |
 | `BashOutput`, `KillShell` | Read output of / stop background shells | ✔ | |
+| `Monitor` | Run a long-lived command whose new output lines arrive as notifications (watchers, log tails, deploys) | read-only commands only | ✔ (Bash rules apply) |
+| `TaskOutput`, `TaskStop` | Status/output of a background shell, agent or monitor; stop one | ✔ | |
+| `SendMessage` | Follow-up message to a background agent (a finished one continues with its context) | ✔ | |
+| `CronCreate`, `CronList`, `CronDelete`, `ScheduleWakeup` | Schedule prompts in this session (cron, self-paced `/loop`); interactive mode only | ✔ | |
 | `WebFetch` | Fetch a URL, convert HTML to markdown, answer a prompt with the fast model | ✔ | ✔ (per domain) |
 | `WebSearch` | Web search (Tavily with `TAVILY_API_KEY`, DuckDuckGo fallback) | ✔ | ✔ |
 | `TodoWrite` | Maintain the visible task list (default) | ✔ | |
 | `TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet` | Structured task list with ids, owners and dependencies (`addBlockedBy`); replaces TodoWrite with `"taskTools": true` | ✔ | |
 | `ToolSearch` | Load the schemas of deferred MCP tools on demand (see below) | ✔ | |
-| `Agent` | Launch a subagent (general-purpose, Explore, Plan, custom) with its own context | ✔ | |
+| `Agent` | Launch a subagent (general-purpose, Explore, Plan, custom) with its own context; `run_in_background` for parallel work | ✔ | |
 | `Skill` | Load a skill's instructions | ✔ | |
 | `AskUserQuestion` | Ask 1–4 multiple-choice questions | ✔ | |
 | `ExitPlanMode` | Present a plan for approval (plan mode only) | ✔ | |
@@ -33,7 +37,7 @@
 - Errors are returned to the model as error tool results; the loop continues so the model can recover.
 - Results over the tool's limit (30k chars for shells) are truncated head+tail and the full output is saved to a temp file the model can Read or Grep.
 - The shell working directory persists across calls (and is shared with subagents). Environment: `DOTCODE=1`, `GIT_TERMINAL_PROMPT=0`, pagers disabled. Timeout default 2 min, max 10 min; the whole process tree is killed on timeout or `Esc`.
-- `run_in_background` starts servers/watchers; read their output with `BashOutput`, stop with `KillShell` or `/bashes kill`.
+- `run_in_background` starts servers/watchers; you are notified when they exit (see below). Read their output with `BashOutput`/`TaskOutput`, stop them with `KillShell`/`TaskStop` or `/tasks stop <id>`.
 
 ## LSP (language servers)
 
@@ -81,6 +85,24 @@ Notes: the first request after start-up waits (up to 10 s) until the server has 
 ## Subagents
 
 The `Agent` tool starts a child session with its own context window, system prompt, tool allowlist and model (role or explicit). It shares permissions, checkpoints and the UI; its progress is shown nested under the call, and only its final report returns to the main conversation. Built-in types: `general-purpose` (all tools), `Explore` (read-only, fast model), `Plan` (read-only, planner model). Define your own in `.dotcode/agents/*.md` — see [Extensions](extensions.md#subagents).
+
+## Background work and notifications
+
+Work that outlives the tool call reports back on its own, so the model doesn't have to poll:
+
+| Started by | Id | Notifies when |
+|---|---|---|
+| `Bash`/`PowerShell` with `run_in_background` | `bash_N` | the command exits (status, exit code, last 20 output lines) |
+| `Agent` with `run_in_background` | `agent_N` | the agent finishes (its full report) |
+| `Monitor` | `monitor_N` | each batch of new output lines (flushed every second, at most 60 lines per event and 30 events per minute), and when the command exits; `timeout_ms` stops it |
+
+Notifications reach the model as `<task-notification>` blocks: with the next model call if a turn is running, otherwise the session starts a turn for them. In the TUI that happens when the prompt is idle and empty. `dotcode -p` waits for background shells and agents (not monitors) before it prints the result, with a `Waiting for N background tasks…` line on stderr. `dotcode serve` runs the turn right away and streams it as usual. Stopped tasks (`TaskStop`, `/tasks stop <id>`, `KillShell`) don't notify. Every state change is also a `background.task` event for the SDKs.
+
+A background agent shares permissions with the main session but its stream is not shown. `SendMessage(to="agent_1")` queues a message for a running agent, or continues a finished one with its earlier context.
+
+### Scheduled prompts
+
+`/loop 5m <prompt>` runs a prompt now and then every 5 minutes (`s`, `m`, `h`, `d`; minimum 1 minute). `/loop <prompt>` without an interval is self-paced: the model calls `ScheduleWakeup` (60–3600 s) to decide when the next iteration runs, or `ScheduleWakeup(stop=true)` when it is done. `CronCreate` schedules a prompt on a 5-field cron expression in local time (`*/15 * * * *`, `0 9 * * 1-5`; `recurring: false` runs it once). Due prompts run only when the session is idle, are never queued twice, and live only while DotCode runs (up to 50 per session). Use `/loop` to list them, `/loop stop` to end a loop, and `/tasks` to see everything that is running.
 
 ## Deferred tools and ToolSearch
 

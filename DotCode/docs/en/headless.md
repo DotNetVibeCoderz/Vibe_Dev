@@ -12,6 +12,8 @@ dotcode -c -p "now add tests for it"          # continue the latest session
 dotcode -r 1f3a9c -p "and update the docs"     # resume a session
 ```
 
+When the turn started background shells or agents (`run_in_background`), `-p` waits for them and lets the model handle their notifications before it prints the final result; stderr shows `Waiting for N background tasks…`. Monitors are not waited for. See [Background work](tools.md#background-work-and-notifications).
+
 ## Output formats
 
 | Format | Output |

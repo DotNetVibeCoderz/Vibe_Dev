@@ -60,6 +60,8 @@ public static class HeadlessRunner
                 if (string.IsNullOrEmpty(text)) continue;
                 last = await session.RunTurnAsync(text, null, ct).ConfigureAwait(false);
                 WriteResult(stdout, session, last, permissionDenials, "stream-json");
+                last = await session.ContinueWithBackgroundAsync(last, WaitingNotice, ct,
+                    r => WriteResult(stdout, session, r, permissionDenials, "stream-json")).ConfigureAwait(false);
             }
             return last?.IsError == true ? 1 : 0;
         }
@@ -78,6 +80,8 @@ public static class HeadlessRunner
 
         var expanded = await CommandExpander.ExpandAsync(session, prompt, ct).ConfigureAwait(false);
         var result = await session.RunTurnAsync(expanded.Prompt, null, ct).ConfigureAwait(false);
+        // Background shells/agents started by the turn report back before the process exits.
+        result = await session.ContinueWithBackgroundAsync(result, WaitingNotice, ct).ConfigureAwait(false);
         switch (format)
         {
             case "json":
@@ -91,6 +95,9 @@ public static class HeadlessRunner
         }
         return result.IsError ? 1 : 0;
     }
+
+    private static void WaitingNotice(int pending) =>
+        Console.Error.WriteLine($"Waiting for {pending} background task{(pending == 1 ? "" : "s")} to finish…");
 
     /// <summary>Reads piped stdin. When a prompt argument was given, an idle stdin (an open pipe with no data, as in
     /// some CI runners and agent shells) is ignored after a short wait instead of blocking forever.</summary>
