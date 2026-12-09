@@ -1,6 +1,6 @@
 {
   "name": "dotcode-sdk",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "TypeScript/JavaScript SDK for DotCode â€” embed a multi-LLM coding agent (Anthropic, OpenAI, Azure, Gemini, DeepSeek, Ollama) in your app. By Gravicode Studios, led by Kang Fadhil.",
   "type": "module",
   "main": "./dist/index.js",
