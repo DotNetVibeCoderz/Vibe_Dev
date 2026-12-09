@@ -109,6 +109,10 @@ public sealed class AgentTool : Tool
         var def = session.Runtime.Extensions.Agents[type];
         var modelRef = input.GetString("model") ?? def.Model ?? "subagent";
         ResolvedModel model;
+        // "auto" (directly or via models.subagent): pick for the subagent's own prompt.
+        if (session.Runtime.Router.IsAuto(modelRef, session.Runtime.MainModelReference)
+            && session.Runtime.Router.Auto.ChooseFor(Str(input, "prompt")) is { } autoPick)
+            modelRef = autoPick.Reference;
         try { model = session.Runtime.Router.Resolve(modelRef, session.Model.Qualified); }
         catch (InvalidOperationException) { model = session.Model; }
 

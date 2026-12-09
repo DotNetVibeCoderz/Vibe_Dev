@@ -92,6 +92,12 @@ Untuk migrasi, DotCode juga membaca `.claude/settings*.json` proyek dari Claude 
   "audit": { "enabled": true, "path": "~/.dotcode/audit/audit.jsonl", "includePrompts": false },   // lihat observabilitas.md
   "otel": { "enabled": true, "endpoint": "http://localhost:4318", "headers": {}, "serviceName": "dotcode" },
   "sandbox": { "enabled": true, "network": "allow", "allowedDomains": ["github.com"], "allowWrite": [], "excludedCommands": ["docker"] },   // lihat izin.md
+  // "auto" model: pemilihan per prompt (lihat provider.md)
+  "autoModel": { "candidates": [], "strategy": "balanced", "fetchProfiles": true, "sticky": true },
+
+  // Browser and Computer tools (lihat computer-use.md)
+  "computerUse": { "enabled": true, "desktop": true, "maxScreenshotWidth": 1280,
+                   "browser": { "enabled": true, "executable": null, "userDataDir": null, "cdpUrl": null, "headless": false } },
   "lsp": { "diagnosticsAfterEdit": true, "servers": { "zig": { "command": "zls", "extensions": [".zig"] } } }   // lihat tools.md
 }
 ```
@@ -101,6 +107,7 @@ Untuk migrasi, DotCode juga membaca `.claude/settings*.json` proyek dari Claude 
 | Bentuk | Contoh | Arti |
 |---|---|---|
 | `provider:model` | `deepseek:deepseek-v4-flash` | Instans provider dan model eksplisit |
+| `auto` | `auto` | Memilih model per prompt (lihat [provider](provider.md#model-auto)) |
 | Model saja | `gpt-5-mini` | Model pada provider pertama yang terkonfigurasi |
 | Alias | `sonnet`, `opus`, `haiku`, `gpt`, `gemini`, `deepseek` | Default yang wajar pada provider bertipe tersebut |
 | Peran | `fast`, `planner`, `subagent` | Diselesaikan lewat `models.<peran>` (fallback ke main) |
@@ -117,6 +124,10 @@ Dimuat ke setiap percakapan, berurutan: `DOTCODE.md` terkelola; milik pengguna `
 | `~/.dotcode/projects/<proyek>/<sesi>.jsonl` | Transkrip sesi (`--continue` / `--resume`) |
 | `~/.dotcode/projects/<proyek>/checkpoints/` | Snapshot file untuk `/rewind` |
 | `~/.dotcode/history.jsonl` | Riwayat prompt (↑/↓) |
+| `~/.dotcode/secrets.json` | API key yang disimpan `models add` / RegisterModel, dirujuk sebagai `${secret:NAMA}` di setting (hanya pemilik) |
+| `~/.dotcode/model-profiles.json` | Cache data model dari internet untuk `auto` |
+| `~/.dotcode/daemon/` | Job, state dan log run daemon penjadwal |
+| `~/.dotcode/browser-profile/` | Profil browser (login) milik tool Browser |
 | `~/.dotcode/mcp.json` | Server MCP cakupan pengguna |
 | `~/.dotcode/audit/audit-YYYY-MM.jsonl` | Audit log berantai hash (bila `audit.enabled`) |
 | `.mcp.json` | Server MCP cakupan proyek |

@@ -61,6 +61,10 @@ public sealed class ModelOverride
     public decimal? InputPrice { get; set; }
     public decimal? OutputPrice { get; set; }
     public decimal? CacheReadPrice { get; set; }
+    /// <summary>Capability scores (1–10) used by the "auto" model: general reasoning, coding and speed.</summary>
+    public int? Intelligence { get; set; }
+    public int? Coding { get; set; }
+    public int? Speed { get; set; }
 }
 
 /// <summary>Declarative differences between OpenAI-compatible servers, so users can adapt without code changes.</summary>
@@ -112,10 +116,52 @@ public static partial class ConfigValue
     [GeneratedRegex(@"\$\{env:([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}|\$\{([A-Za-z_][A-Za-z0-9_]*)\}")]
     private static partial Regex EnvPattern();
 
-    /// <summary>Expands <c>${env:NAME}</c>, <c>${env:NAME:-default}</c> and <c>${NAME}</c> references.</summary>
+    [GeneratedRegex(@"\$\{secret:([A-Za-z0-9_.-]+)\}")]
+    private static partial Regex SecretPattern();
+
+    /// <summary>File holding values referenced as <c>${secret:NAME}</c> (API keys registered by DotCode), kept out of
+    /// settings.json so settings can be shared or committed without leaking keys.</summary>
+    public static string SecretsPath
+    {
+        get => _secretsPath ?? Path.Combine(
+            Environment.GetEnvironmentVariable("DOTCODE_CONFIG_DIR") is { Length: > 0 } d ? d : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dotcode"),
+            "secrets.json");
+        set => _secretsPath = value;
+    }
+    private static string? _secretsPath;
+
+    public static string? Secret(string name)
+    {
+        try
+        {
+            if (!File.Exists(SecretsPath)) return null;
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(SecretsPath));
+            return doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object && doc.RootElement.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+        }
+        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Stores a secret (creating the file with owner-only permissions on Unix).</summary>
+    public static void SetSecret(string name, string value)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(SecretsPath)!);
+        var root = new System.Text.Json.Nodes.JsonObject();
+        try
+        {
+            if (File.Exists(SecretsPath) && System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(SecretsPath)) is System.Text.Json.Nodes.JsonObject existing) root = existing;
+        }
+        catch (System.Text.Json.JsonException) { }
+        root[name] = value;
+        if (!File.Exists(SecretsPath)) File.WriteAllText(SecretsPath, "{}");
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(SecretsPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        File.WriteAllText(SecretsPath, root.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    /// <summary>Expands <c>${env:NAME}</c>, <c>${env:NAME:-default}</c>, <c>${NAME}</c> and <c>${secret:NAME}</c> references.</summary>
     public static string? Expand(string? value)
     {
         if (string.IsNullOrEmpty(value) || !value.Contains("${", StringComparison.Ordinal)) return value;
+        if (value.Contains("${secret:", StringComparison.Ordinal)) value = SecretPattern().Replace(value, m => Secret(m.Groups[1].Value) ?? "");
         return EnvPattern().Replace(value, m =>
         {
             var name = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[3].Value;

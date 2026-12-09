@@ -40,6 +40,15 @@ public static class ModelCatalog
 
     private static readonly ModelCapabilities Default = new() { ContextWindow = 128_000, MaxOutputTokens = 16_000 };
 
+    /// <summary>True when a built-in entry (not the generic default) describes <paramref name="modelId"/>.</summary>
+    public static bool IsKnown(string modelId)
+    {
+        var id = modelId.ToLowerInvariant();
+        var slash = id.LastIndexOf('/');
+        if (slash >= 0) id = id[(slash + 1)..];
+        return Entries.Any(e => id.StartsWith(e.Prefix, StringComparison.Ordinal) || id.Contains(e.Prefix, StringComparison.Ordinal));
+    }
+
     public static ModelCapabilities Lookup(string modelId, ProviderConfig? config = null)
     {
         var id = modelId.ToLowerInvariant();

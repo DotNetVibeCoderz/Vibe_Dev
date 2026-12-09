@@ -17,6 +17,14 @@ public static class DotCodePaths
     public static string UserDir => Environment.GetEnvironmentVariable("DOTCODE_CONFIG_DIR") is { Length: > 0 } d ? d : Path.Combine(Home, DirName);
     public static string UserCompatDir => Path.Combine(Home, CompatDirName);
     public static string UserSettings => Path.Combine(UserDir, "settings.json");
+    /// <summary>Values referenced as <c>${secret:NAME}</c> (API keys registered by DotCode).</summary>
+    public static string Secrets => Path.Combine(UserDir, "secrets.json");
+    /// <summary>Cached public model metadata (models.dev / OpenRouter) for the "auto" model.</summary>
+    public static string ModelProfilesCache => Path.Combine(UserDir, "model-profiles.json");
+    /// <summary>Persistent scheduler daemon: jobs, state, logs.</summary>
+    public static string DaemonDir => Path.Combine(UserDir, "daemon");
+    /// <summary>Browser profile for the Browser tool (logins persist here).</summary>
+    public static string BrowserProfile => Path.Combine(UserDir, "browser-profile");
     public static string UserMcpConfig => Path.Combine(UserDir, "mcp.json");
     public static string PluginsDir => Path.Combine(UserDir, "plugins");
     public static string ThemesDir => Path.Combine(UserDir, "themes");

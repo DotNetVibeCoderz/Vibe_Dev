@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Nodes;
 using DotCode.Engine;
 using DotCode.Engine.Agent;
@@ -39,6 +40,9 @@ public static class Commands
             case "workflow" or "workflows":
                 return Workflow(a, cwd);
 
+            case "daemon" or "schedule" or "schedules":
+                return await DotCode.Engine.Daemon.DaemonCli.RunAsync(command == "daemon" ? "daemon" : "schedule", a, Console.Out, cwd, interactive: !Console.IsInputRedirected, ct);
+
             case "theme":
                 if (a.Count >= 2 && a[0] == "set")
                 {
@@ -50,6 +54,7 @@ public static class Commands
                 return 0;
 
             case "models":
+                if (a.FirstOrDefault() is "add" or "register" or "profiles" or "profile" or "auto") return await Models(a, cwd, options, ct);
             {
                 await using var runtime = AgentRuntime.Create(options.Runtime, connectMcp: false);
                 Console.WriteLine("Configured providers:");
@@ -76,6 +81,117 @@ public static class Commands
             default:
                 Console.Error.WriteLine($"Unknown command: {command}");
                 return 2;
+        }
+    }
+
+    /// <summary>dotcode models add | profiles [--refresh] | auto "&lt;prompt&gt;"</summary>
+    private static async Task<int> Models(List<string> a, string cwd, CliOptions options, CancellationToken ct)
+    {
+        switch (a[0])
+        {
+            case "add" or "register":
+            {
+                // dotcode models add [<text|file|url>|-] [--name n] [--type t] [--base-url u] [--api-key k] [--model m]... [--default] [--no-verify] [--dry-run]
+                string? name = null, type = null, baseUrl = null, apiKey = null, file = null, url = null;
+                var models = new List<string>();
+                var text = new StringBuilder();
+                bool setDefault = false, verify = true, dryRun = false;
+                for (var i = 1; i < a.Count; i++)
+                {
+                    switch (a[i])
+                    {
+                        case "--name": name = a[++i]; break;
+                        case "--type": type = a[++i]; break;
+                        case "--base-url" or "--url": baseUrl = a[++i]; break;
+                        case "--api-key" or "--key": apiKey = a[++i]; break;
+                        case "--model" or "-m": models.Add(a[++i]); break;
+                        case "--file" or "-f": file = a[++i]; break;
+                        case "--from-url": url = a[++i]; break;
+                        case "--default": setDefault = true; break;
+                        case "--no-verify": verify = false; break;
+                        case "--dry-run": dryRun = true; break;
+                        case "-": text.AppendLine(await Console.In.ReadToEndAsync(ct)); break;
+                        default:
+                            var (t, f, u) = ModelRegistration.Classify(a[i], cwd);
+                            if (t is not null) text.AppendLine(t);
+                            file ??= f;
+                            url ??= u;
+                            break;
+                    }
+                }
+                string source;
+                try { source = await ModelRegistration.LoadSourceAsync(text.ToString(), file, url, cwd, ct); }
+                catch (Exception ex) when (ex is IOException or HttpRequestException or ArgumentException or UnauthorizedAccessException)
+                {
+                    Console.Error.WriteLine($"Could not read the source: {ex.Message}");
+                    return 1;
+                }
+                var specs = ModelRegistration.Prepare(source, name, type, baseUrl, apiKey, models);
+                var ready = new List<DotCode.Providers.ExtractedModelSpec>();
+                foreach (var spec in specs)
+                {
+                    Console.WriteLine(spec.Describe());
+                    var problems = ModelRegistration.Problems(spec);
+                    if (problems.Count > 0) Console.Error.WriteLine($"Missing: {string.Join(", ", problems)} (pass --type/--base-url/--api-key/--model)");
+                    else ready.Add(spec);
+                    Console.WriteLine();
+                }
+                if (dryRun) { Console.WriteLine("Dry run: nothing saved."); return 0; }
+                if (ready.Count == 0) return 1;
+                var saved = new List<(RegistrationResult Result, DotCode.Providers.ExtractedModelSpec Spec)>();
+                foreach (var spec in ready)
+                {
+                    var result = ModelRegistration.Save(spec, DotCodePaths.UserSettings, setDefault && saved.Count == 0);
+                    saved.Add((result, spec));
+                    Console.WriteLine($"{(result.Updated ? "Updated" : "Registered")} provider \"{result.ProviderName}\" ({string.Join(", ", spec.Models)})");
+                    if (result.SecretName is { } secret) Console.WriteLine($"  API key stored in {DotCodePaths.Secrets} as {secret}");
+                    if (result.DefaultModel is { } def) Console.WriteLine($"  Default model: {def}");
+                }
+                Console.WriteLine($"Settings: {DotCodePaths.UserSettings}");
+                await using var runtime = AgentRuntime.Create(options.Runtime, connectMcp: false);
+                foreach (var (result, spec) in saved)
+                {
+                    var cfg = runtime.Router.Providers.GetValueOrDefault(result.ProviderName);
+                    if (verify && cfg is not null)
+                    {
+                        var (ok, message) = await ModelRegistration.VerifyAsync(result.ProviderName, cfg, spec.Models[0], ct);
+                        Console.WriteLine((ok ? "Verified: " : "Verification failed: ") + message);
+                    }
+                    foreach (var m in spec.Models)
+                        Console.WriteLine("  " + DotCode.Providers.ModelProfiles.Describe(DotCode.Providers.ModelProfiles.Build(result.ProviderName, m, cfg, runtime.Router.Auto.Internet)));
+                }
+                return 0;
+            }
+
+            case "profiles" or "profile":
+            {
+                await using var runtime = AgentRuntime.Create(options.Runtime, connectMcp: false);
+                var auto = runtime.Router.Auto;
+                if (a.Contains("--refresh") || auto.Internet is null && auto.UnknownCandidates().Count > 0 && runtime.Settings.AutoModel?.FetchProfiles != false)
+                {
+                    Console.WriteLine("Downloading public model data (models.dev, OpenRouter)…");
+                    try
+                    {
+                        var data = await auto.RefreshProfilesAsync(ct);
+                        Console.WriteLine($"  {data.Count} models from {data.Source}, cached in {DotCodePaths.ModelProfilesCache}");
+                    }
+                    catch (HttpRequestException ex) { Console.Error.WriteLine($"  failed: {ex.Message}"); }
+                }
+                Console.WriteLine($"\"auto\" candidates (strategy {auto.Strategy}):");
+                foreach (var p in auto.Candidates().OrderByDescending(p => p.Intelligence).ThenBy(p => p.BlendedPrice))
+                    Console.WriteLine("  " + DotCode.Providers.ModelProfiles.Describe(p));
+                return 0;
+            }
+
+            default: // auto "<prompt>": which model would "auto" pick?
+            {
+                await using var runtime = AgentRuntime.Create(options.Runtime, connectMcp: false);
+                var prompt = string.Join(' ', a.Skip(1));
+                if (prompt.Length == 0) { Console.Error.WriteLine("usage: dotcode models auto \"<prompt>\""); return 2; }
+                var choice = runtime.Router.Auto.ChooseFor(prompt);
+                Console.WriteLine(choice is null ? "No candidates." : choice.Reason);
+                return choice is null ? 1 : 0;
+            }
         }
     }
 

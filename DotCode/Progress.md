@@ -1,6 +1,6 @@
 # DotCode — Progress / Progres
 
-*Last updated: 2026-11-28 · v0.8.0 released (includes v0.5–v0.8)* — Legend: ✅ done · 🟡 partial · ⏳ planned
+*Last updated: 2026-12-09 · v0.9.0 released (includes v0.5–v0.9)* — Legend: ✅ done · 🟡 partial · ⏳ planned
 
 > 🇮🇩 Dokumen ini melacak progres implementasi terhadap requirement ([requirements.md](requirements.md)) dan desain ([solution-design.md](solution-design.md)). Rencana ke depan ada di [PLAN.md](PLAN.md).
 
@@ -181,3 +181,16 @@ Plan in [PLAN.md](PLAN.md#v08--sdk-connect-mode-network-allowlist-tui-links).
 | `tui.maxProseWidth` | ✅ | Caps the wrap width of assistant prose |
 
 Verified: 225 xUnit tests (+14: `SandboxTests` domain patterns/proxy/env, `DiagnosticsTests` allowlist checks, `TuiTests` links/wrapping/prose width, .NET connect mode), all six SDKs' tests including a new connect-mode test each (Python also mypy --strict; Rust also an RFC 6455 handshake vector), NativeAOT win-x64 publish with zero warnings, and AOT smoke runs of `serve --port 0` and a sandboxed `curl` (allowed host 200, blocked host 403 with the hint).
+
+## v0.9 — Scheduler daemon, computer use, auto model, model registration (2026-12-09)
+
+Plan in [PLAN.md](PLAN.md#v09--persistent-scheduler-computer-use-auto-model-model-registration).
+
+| Item | Status | Notes |
+|---|---|---|
+| Scheduler daemon | ✅ | `DaemonHost` (lock, heartbeat, max 3 concurrent jobs, run-now requests, stop file, per-job logs kept 20), `ProcessJobRunner` (prompt jobs = `dotcode -p` children with model/permission mode/allowed tools; command jobs via the shell; timeout → exit 124), cron / every / daily / one-time schedules. `DaemonService`: Windows HKCU Run + `conhost --headless`, systemd user unit + `loginctl enable-linger` (crontab `@reboot` fallback), macOS LaunchAgent; `uninstall --purge` deletes jobs/state/logs. Health: healthy / degraded / stale / stopped / not-installed (`status --json`). `DaemonRemote` runs the same commands over `ssh` (BatchMode for the tool, OS detection, `--install-cli`). `Scheduler` tool for prompt-driven use |
+| Computer use | ✅ | `BrowserController` over the DevTools protocol (own WebSocket client, persistent profile, reuse of a running DotCode browser, `cdpUrl` attach, launched detached so pipes don't hang), snapshot refs, `Input.dispatchMouseEvent`/`insertText`, JPEG screenshots in CSS px, dialogs, tabs. `Desktop`: Windows (Win32 via `LibraryImport`, per-monitor DPI, own PNG encoder, `SendInput` unicode, cloaked/owned windows filtered), macOS (CoreGraphics + `screencapture`), Linux X11 (`xdotool`, `import`/`grim`/`scrot`). Screenshot-space coordinates. Toggles `computerUse.enabled`, `computerUse.desktop`, `computerUse.browser.enabled` |
+| `auto` model | ✅ | `TaskAnalyzer` (EN/ID cues, coding, vision, context, plan mode), `ModelProfiles` (settings → catalog → models.dev/OpenRouter cache → estimate), `AutoModelRouter` (cheapest qualifying, strategy, stickiness, vision/context filters); per-turn switch with `ModelChangedEvent` + notice; works for roles/subagents, TUI picker, `models.list` RPC, scheduler jobs |
+| Model registration | ✅ | `ModelSpecExtractor` (JSON, label lines, `.env`, curl, SDK snippets, key prefixes, host table, local ports, headings → several providers, skips realtime/search sections), `ModelRegistration` (secret store, merge, headers, verification), `dotcode models add`, `RegisterModel` tool |
+
+Verified: 269 xUnit tests (+44: `ModelAutoTests`, `DaemonAndComputerTests` incl. a fake CDP WebSocket server and PNG round-trip), NativeAOT win-x64 publish with zero IL warnings, AOT smoke run (desktop screenshot + window list, headless browser navigate/snapshot/click). Live checks with real providers: three providers extracted from one notes file and verified, `auto` picking a cheap model for simple prompts and a strong one for a hard refactor, a browser task and a Calculator desktop task end to end, daemon install/start/run-now/status/stop/uninstall on Windows. Not yet verified live: SSH remote, macOS/Linux desktop backends.

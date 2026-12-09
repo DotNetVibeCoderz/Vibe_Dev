@@ -98,6 +98,55 @@ Kapabilitas (jendela konteks, output maksimum, vision, gaya reasoning, caching, 
 
 > Integrasi ini mengikuti spesifikasi publik AWS SigV4 / event-stream, Google OAuth, dan Microsoft identity. Integrasi ini dicakup oleh test (test vector resmi SigV4, verifikasi tanda tangan JWT, serta endpoint token dan format wire yang di-mock). Integrasi ini belum diuji terhadap akun AWS, Google Cloud, atau Azure sungguhan; mohon laporkan bila menemukan masalah.
 
+## Model auto
+
+Pilih model `auto` (`--model auto`, `/model auto`, `"model": "auto"`, SDK `model: "auto"`, sebuah role seperti `"models": {"subagent": "auto"}`, atau `--model auto` pada job scheduler). DotCode lalu memilih model **untuk setiap prompt**: model murah dan cepat untuk permintaan sederhana, model kuat untuk pekerjaan berat — hasil tetap bagus tanpa membayar harga tertinggi di setiap giliran.
+
+Cara memutuskan (tidak ada token yang dipakai untuk keputusan ini):
+
+1. **Analisis prompt**: kompleksitas (sederhana / normal / berat, dari petunjuk seperti "refactor", "arsitektur", "debug", "race condition", "rancang", panjang, file terlampir), apakah tugas coding, apakah membawa gambar (butuh vision), dan berapa konteks yang terpakai (butuh jendela yang cukup). Plan mode dihitung berat.
+2. **Profil kapabilitas** setiap kandidat: skor `intelligence`, `coding` dan `speed` (1–10) plus context window, vision dan harga.
+3. **Pemilihan**: kandidat termurah yang skornya memenuhi kebutuhan (sederhana ≥ 4, normal ≥ 6, berat ≥ 8; tugas coding menimbang skor coding). Model saat ini dipertahankan selama masih cocok, agar prompt caching tetap efektif.
+
+Setiap pergantian menampilkan notice seperti `auto: hard coding task → anthropic:claude-opus-4-5`. `dotcode models auto "<prompt>"` menampilkan pilihan tanpa menjalankan apa pun, dan `dotcode models profiles [--refresh]` menampilkan profil.
+
+**Sumber profil**, berurutan: `modelOverrides` di setting Anda → katalog bawaan DotCode → **data internet** (models.dev, dengan OpenRouter sebagai cadangan; diambil otomatis untuk model yang belum dikenal, di-cache di `~/.dotcode/model-profiles.json` dan diperbarui mingguan) → estimasi dari harga dan dukungan reasoning. Isi skor sendiri:
+
+```jsonc
+"providers": { "local": { "type": "ollama", "models": ["qwen3-coder"],
+  "modelOverrides": { "qwen3-coder": { "intelligence": 6, "coding": 8, "speed": 7, "inputPrice": 0, "outputPrice": 0 } } } },
+"autoModel": {
+  "candidates": ["anthropic:claude-sonnet-4-5", "deepseek:deepseek-chat", "local:qwen3-coder"], // default: semua model yang dikonfigurasi
+  "strategy": "balanced",        // "economy" (satu tingkat lebih murah), "balanced", "quality" (satu tingkat lebih kuat)
+  "fetchProfiles": true,         // false agar tidak pernah menghubungi models.dev/OpenRouter
+  "sticky": true
+}
+```
+
+## Mendaftarkan model dari teks apa pun
+
+Minta lewat prompt — "daftarkan model ini: <tempel>", "tambahkan provider yang ada di ~/catatan/llm.txt", "pakai API di https://docs.example.com/quickstart" — atau lewat terminal:
+
+```bash
+dotcode models add "base url https://llm.example.org/v1 key ex-… model acme-coder-32b"
+dotcode models add --file ~/catatan/keys.txt      # catatan berisi beberapa provider
+dotcode models add --from-url https://example.com/api-docs
+pbpaste | dotcode models add -                    # dari stdin
+dotcode models add … --dry-run                    # tampilkan apa yang akan disimpan
+```
+
+Teks tidak perlu format khusus: baris `.env`, catatan `Label: nilai`, perintah curl, potongan SDK, JSON, atau kalimat biasa. DotCode mengenali endpoint, API key (juga dari prefiks: `sk-ant-`, `sk-or-`, `AIza`, `gsk_`, `xai-`, …), id model, tipe provider (Anthropic, OpenAI, Azure, Gemini, DeepSeek, OpenRouter, Groq, Together, Mistral, Ollama, LM Studio, …) dan header tambahan (mis. `anthropic-workspace-id`). Catatan dengan beberapa bagian menjadi beberapa provider; bagian yang bukan model chat (realtime/audio, API pencarian) dilewati.
+
+Lalu DotCode:
+
+- menyimpan **API key di `~/.dotcode/secrets.json`** (hanya pemilik) dan menulis `"apiKey": "${secret:NAMA_API_KEY}"` ke setting user — key tidak pernah masuk ke file setting yang mungkin ter-commit;
+- menggabungkan model ke provider bernama sama yang sudah ada;
+- **memverifikasi** koneksi dengan request kecil (`--no-verify` untuk melewati);
+- mengisi profil kapabilitas dari internet untuk model yang belum dikenal, agar `auto` bisa langsung memakainya;
+- `--default` sekaligus menjadikannya model utama.
+
+Flag: `--name`, `--type`, `--base-url`, `--api-key`, `--model` (bisa berulang) menimpa hasil ekstraksi.
+
 ## Degradasi anggun
 
 | Kapabilitas yang tidak ada | Yang dilakukan DotCode |

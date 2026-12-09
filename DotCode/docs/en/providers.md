@@ -115,6 +115,55 @@ Capabilities (context window, max output, vision, reasoning style, caching, sche
 
 > These integrations follow the public AWS SigV4 / event-stream, Google OAuth and Microsoft identity specifications. They are covered by tests (the official SigV4 test vector, JWT signature verification, mocked token endpoints and wire formats). They have not yet been exercised against live AWS, Google Cloud or Azure accounts; please report any issue you hit.
 
+## Auto model
+
+Choose the model `auto` (`--model auto`, `/model auto`, `"model": "auto"`, SDK `model: "auto"`, a role such as `"models": {"subagent": "auto"}`, or a scheduler job's `--model auto`). DotCode then picks a model **for each prompt**: a cheap, fast one for simple requests and a strong one for hard work, so you get good results without paying top prices for every turn.
+
+How it decides (no tokens are spent on the decision):
+
+1. **Analysis of the prompt**: complexity (simple / normal / hard, from cues such as "refactor", "architecture", "debug", "race condition", "rancang", length, attached files), whether it's coding, whether it carries images (needs vision), and how much context is in use (needs a large enough window). Plan mode counts as hard.
+2. **Capability profiles** of every candidate: `intelligence`, `coding` and `speed` scores (1–10) plus context window, vision and prices.
+3. **Selection**: the cheapest candidate whose score meets the need (simple ≥ 4, normal ≥ 6, hard ≥ 8; coding tasks weight the coding score). The current model is kept while it fits, to preserve prompt caching.
+
+Each switch shows a notice such as `auto: hard coding task → anthropic:claude-opus-4-5`. `dotcode models auto "<prompt>"` shows the pick without running anything, and `dotcode models profiles [--refresh]` lists the profiles.
+
+**Where profiles come from**, in order: `modelOverrides` in your settings → DotCode's built-in catalog → **internet data** (models.dev, with OpenRouter as fallback; fetched automatically for unknown models, cached in `~/.dotcode/model-profiles.json` and refreshed weekly) → an estimate from price and reasoning support. Set your own scores:
+
+```jsonc
+"providers": { "local": { "type": "ollama", "models": ["qwen3-coder"],
+  "modelOverrides": { "qwen3-coder": { "intelligence": 6, "coding": 8, "speed": 7, "inputPrice": 0, "outputPrice": 0 } } } },
+"autoModel": {
+  "candidates": ["anthropic:claude-sonnet-4-5", "deepseek:deepseek-chat", "local:qwen3-coder"], // default: every configured model
+  "strategy": "balanced",        // "economy" (one level cheaper), "balanced", "quality" (one level stronger)
+  "fetchProfiles": true,         // set false to never contact models.dev/OpenRouter
+  "sticky": true
+}
+```
+
+## Registering models from any text
+
+Ask in a prompt — "register this model: <paste>", "add the provider described in ~/notes/llm.txt", "use the API at https://docs.example.com/quickstart" — or use the terminal:
+
+```bash
+dotcode models add "base url https://llm.example.org/v1 key ex-… model acme-coder-32b"
+dotcode models add --file ~/notes/keys.txt        # notes with several providers
+dotcode models add --from-url https://example.com/api-docs
+pbpaste | dotcode models add -                    # from stdin
+dotcode models add … --dry-run                    # show what would be saved
+```
+
+The text needs no special format: `.env` lines, `Label: value` notes, curl commands, SDK snippets, JSON, or plain sentences. DotCode recognizes the endpoint, API key (also by prefix: `sk-ant-`, `sk-or-`, `AIza`, `gsk_`, `xai-`, …), model ids, provider type (Anthropic, OpenAI, Azure, Gemini, DeepSeek, OpenRouter, Groq, Together, Mistral, Ollama, LM Studio, …) and extra headers (e.g. `anthropic-workspace-id`). Notes with several sections become several providers; sections that aren't chat models (realtime/audio, search APIs) are skipped.
+
+Then it:
+
+- stores the **API key in `~/.dotcode/secrets.json`** (owner-only) and writes `"apiKey": "${secret:NAME_API_KEY}"` to the user settings — the key never lands in a settings file you might commit;
+- merges models into an existing provider of the same name;
+- **verifies** the connection with a tiny request (`--no-verify` to skip);
+- fills in the capability profile from the internet for models DotCode doesn't know, so `auto` can use them right away;
+- `--default` also makes it the main model.
+
+Flags: `--name`, `--type`, `--base-url`, `--api-key`, `--model` (repeatable) override what was extracted.
+
 ## Graceful degradation
 
 | Missing capability | What DotCode does |

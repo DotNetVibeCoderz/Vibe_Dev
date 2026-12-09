@@ -316,6 +316,8 @@ internal sealed class ServerSession : IAsyncDisposable
                     }
                     w.WriteEndArray();
                     w.WriteStartArray("models");
+                    // "auto": per-prompt selection among the configured models.
+                    w.WriteStartObject(); w.WriteString("provider", "auto"); w.WriteString("id", "auto"); w.WriteString("qualifiedId", "auto"); w.WriteEndObject();
                     foreach (var m in models)
                     {
                         w.WriteStartObject(); w.WriteString("provider", m.ProviderId); w.WriteString("id", m.Id); w.WriteString("qualifiedId", m.QualifiedId); w.WriteEndObject();

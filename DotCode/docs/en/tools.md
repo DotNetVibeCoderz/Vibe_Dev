@@ -18,8 +18,12 @@
 | `TaskOutput`, `TaskStop` | Status/output of a background shell, agent or monitor; stop one | ✔ | |
 | `SendMessage`, `ListAgents` | Message a background agent (a finished one continues with its context) or another DotCode session on this machine; list who can be messaged | ✔ | |
 | `CronCreate`, `CronList`, `CronDelete`, `ScheduleWakeup` | Schedule prompts in this session (cron, self-paced `/loop`); interactive mode only | ✔ | |
+| `Scheduler` | Persistent scheduler daemon (also on remote machines over SSH): install/uninstall, status, jobs — see [Scheduler daemon](scheduler.md) | status/list/logs | ✔ |
 | `WebFetch` | Fetch a URL, convert HTML to markdown, answer a prompt with the fast model | ✔ | ✔ (per domain) |
 | `WebSearch` | Web search (Tavily with `TAVILY_API_KEY`, DuckDuckGo fallback) | ✔ | ✔ |
+| `Browser` | Operate a Chromium browser with a persistent login profile — see [Computer use](computer-use.md) | snapshot/screenshot/tabs | ✔ (per domain) |
+| `Computer` | Screenshots, mouse and keyboard for any desktop application — see [Computer use](computer-use.md) | | ✔ |
+| `RegisterModel` | Register a provider/model from free-form text, a file or a URL (key goes to the secret store) | dry run | ✔ |
 | `TodoWrite` | Maintain the visible task list (default) | ✔ | |
 | `TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet` | Structured task list with ids, owners and dependencies (`addBlockedBy`); replaces TodoWrite with `"taskTools": true` | ✔ | |
 | `ToolSearch` | Load the schemas of deferred MCP tools on demand (see below) | ✔ | |

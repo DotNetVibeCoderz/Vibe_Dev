@@ -47,6 +47,19 @@ public sealed class ModelRouter
                 if (!allowed.Contains(name, StringComparer.OrdinalIgnoreCase) && name != "mock") Providers.Remove(name);
 
         DefaultProvider = Providers.Keys.FirstOrDefault(k => k != "mock") ?? "mock";
+        Auto = new AutoModelRouter(this, settings, DotCodePaths.ModelProfilesCache);
+    }
+
+    /// <summary>The "auto" model (per-prompt model selection).</summary>
+    public AutoModelRouter Auto { get; }
+
+    /// <summary>True when <paramref name="reference"/> is "auto", directly or through a role (e.g. models.subagent = "auto").</summary>
+    public bool IsAuto(string reference, string? mainModel = null)
+    {
+        reference = reference.Trim();
+        if (AutoModelRouter.IsAuto(reference)) return true;
+        if (reference.Equals("inherit", StringComparison.OrdinalIgnoreCase)) return AutoModelRouter.IsAuto(mainModel ?? DefaultMainModel());
+        return Roles.Contains(reference, StringComparer.OrdinalIgnoreCase) && AutoModelRouter.IsAuto(RoleModel(reference.ToLowerInvariant(), mainModel ?? DefaultMainModel()));
     }
 
     /// <summary>Main model reference from CLI/settings, or a sensible default for the first configured provider.</summary>
@@ -79,6 +92,8 @@ public sealed class ModelRouter
     public ResolvedModel Resolve(string reference, string? mainModel = null)
     {
         reference = reference.Trim();
+        // "auto" without a prompt to look at: a normal-difficulty pick (sessions re-pick per prompt).
+        if (IsAuto(reference, mainModel)) reference = Auto.InitialReference();
         if (Roles.Contains(reference, StringComparer.OrdinalIgnoreCase) || reference.Equals("inherit", StringComparison.OrdinalIgnoreCase))
         {
             var main = mainModel ?? DefaultMainModel();

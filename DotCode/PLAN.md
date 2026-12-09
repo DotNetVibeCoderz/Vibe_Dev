@@ -4,7 +4,7 @@
 
 > 🇮🇩 Rencana ini mengikuti fase M0–M7 dari dokumen desain. Status tiap butir dilacak di [Progress.md](Progress.md). Paket kerja v0.5–v0.7 di bawah disusun dari perbandingan dengan changelog publik Claude Code (hingga 2.1.332); fitur yang hanya relevan untuk layanan Anthropic (claude.ai login, apps gateway, self-hosted runner, Cowork, Design) sengaja tidak diambil.
 
-*Last updated: 2026-11-28 · current release: v0.8.0*
+*Last updated: 2026-12-09 · current release: v0.9.0*
 
 ## Milestones
 
@@ -17,7 +17,7 @@
 | **M4 — Extensibility** | Skills, subagents, plugins + marketplaces, output styles, MCP HTTP + legacy SSE, WebFetch/WebSearch, auto mode, git worktrees, OS sandbox, LSP tool | ✅ Done |
 | **M5 — Automation & enterprise** | Managed settings, budgets, fallback chains, OpenTelemetry, audit log ✅ · background agents, `/loop`, scheduled tasks, workflows | 🟡 Partial (v0.6) |
 | **M6 — Desktop & IDE** | VS Code extension (Marketplace) ✅ · Avalonia desktop app, JetBrains plugin, Open VSX | 🟡 Partial |
-| **M7 — Optional** | Web/cloud runner, computer use, artifacts, voice, channels, agent teams | ⏳ Backlog |
+| **M7 — Optional** | Computer use (browser + desktop) ✅ (v0.9) · web/cloud runner, artifacts, voice, channels, agent teams | 🟡 Partial |
 
 ## v0.5 — Core parity (engine; every surface gets it for free)
 
@@ -73,6 +73,15 @@ A workflow is a saved, ordered list of steps run by the engine, so it behaves th
 | 2 | Sandbox: `sandbox.allowedDomains` (loopback HTTP/CONNECT proxy; enforced on macOS, proxy-aware programs elsewhere), 403 hint to the model, `/doctor` checks | ✅ |
 | 3 | TUI: clickable file paths (OSC 8) in tool headers and inline code (`tui.fileLinks`), `tui.maxProseWidth` | ✅ |
 
+## v0.9 — Persistent scheduler, computer use, auto model, model registration
+
+| # | Item | Status |
+|---|---|---|
+| 1 | Scheduler daemon: `dotcode daemon install|uninstall [--purge]|start|stop|status|logs` + `dotcode schedule add|list|remove|enable|disable|run|logs`, user service per OS (HKCU Run, systemd user unit + linger / crontab, LaunchAgent), health check, remote machines over SSH (`--host`, `--install-cli`), `Scheduler` tool | ✅ |
+| 2 | Computer use (M7): `Browser` tool (CDP, persistent login profile, refs/snapshots, real input events, tabs, dialogs) and `Computer` tool (screenshots, mouse, keyboard, windows, apps on Windows/macOS/Linux X11); permission rules `Browser(domain:…)`, `Computer`; `computerUse.enabled` / `desktop` / `browser.enabled` toggles | ✅ |
+| 3 | `auto` model: prompt analysis + capability profiles (intelligence/coding/speed, caps, prices) from settings, catalog or the internet (models.dev / OpenRouter, cached), per-prompt selection with stickiness; `models auto`, `models profiles` | ✅ |
+| 4 | Register models from free-form text/file/URL (`dotcode models add`, `RegisterModel` tool): heuristic extraction, keys in `~/.dotcode/secrets.json` (`${secret:NAME}`), verification, internet profile fill | ✅ |
+
 ## Ongoing backlog (from earlier plans)
 
 1. **Release engineering** — ⏳ code signing (Authenticode, Apple notarization), winget/Homebrew/apt, musl builds, npm/PyPI packages bundling the binary.
@@ -81,6 +90,8 @@ A workflow is a saved, ordered list of steps run by the engine, so it behaves th
 4. **SDKs** — ✅ WebSocket connect mode in every SDK (v0.8) · ⏳ schema-driven code generation, `wss://` in Rust.
 5. **Desktop & IDE** — ⏳ Open VSX, Avalonia app, JetBrains plugin.
 6. **TUI** — ✅ clickable file links, `maxProseWidth` (v0.8) · ⏳ fullscreen renderer, OSC 7501 program status.
+7. **Computer use** — ⏳ Wayland input (ydotool/portal), accessibility-tree reading for desktop apps, Firefox (WebDriver BiDi).
+8. **Scheduler** — ⏳ Windows Task Scheduler/service option for machines without an interactive logon, job notifications (webhook/email).
 
 ## Principles (unchanged from the design)
 

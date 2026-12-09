@@ -92,6 +92,12 @@ For migration, DotCode also reads Claude Code's project `.claude/settings*.json`
   "audit": { "enabled": true, "path": "~/.dotcode/audit/audit.jsonl", "includePrompts": false },   // see observability.md
   "otel": { "enabled": true, "endpoint": "http://localhost:4318", "headers": {}, "serviceName": "dotcode" },
   "sandbox": { "enabled": true, "network": "allow", "allowedDomains": ["github.com"], "allowWrite": [], "excludedCommands": ["docker"] },   // see permissions.md
+  // "auto" model: per-prompt selection (see providers.md)
+  "autoModel": { "candidates": [], "strategy": "balanced", "fetchProfiles": true, "sticky": true },
+
+  // Browser and Computer tools (see computer-use.md)
+  "computerUse": { "enabled": true, "desktop": true, "maxScreenshotWidth": 1280,
+                   "browser": { "enabled": true, "executable": null, "userDataDir": null, "cdpUrl": null, "headless": false } },
   "lsp": { "diagnosticsAfterEdit": true, "servers": { "zig": { "command": "zls", "extensions": [".zig"] } } }   // see tools.md
 }
 ```
@@ -101,6 +107,7 @@ For migration, DotCode also reads Claude Code's project `.claude/settings*.json`
 | Form | Example | Meaning |
 |---|---|---|
 | `provider:model` | `deepseek:deepseek-v4-flash` | Explicit provider instance and model |
+| `auto` | `auto` | Picks a model per prompt (see [providers](providers.md#auto-model)) |
 | Bare model | `gpt-5-mini` | Model on the first configured provider |
 | Alias | `sonnet`, `opus`, `haiku`, `gpt`, `gemini`, `deepseek` | Mapped to a sensible default on a provider of that type |
 | Role | `fast`, `planner`, `subagent` | Resolved through `models.<role>` (falls back to main) |
@@ -117,6 +124,10 @@ Loaded into every conversation, in this order: managed `DOTCODE.md`; user `~/.do
 | `~/.dotcode/projects/<project>/<session>.jsonl` | Session transcripts (resume with `--continue` / `--resume`) |
 | `~/.dotcode/projects/<project>/checkpoints/` | File snapshots used by `/rewind` |
 | `~/.dotcode/history.jsonl` | Prompt history (↑/↓) |
+| `~/.dotcode/secrets.json` | API keys saved by `models add` / RegisterModel, referenced as `${secret:NAME}` in settings (owner-only) |
+| `~/.dotcode/model-profiles.json` | Cached internet model data for `auto` |
+| `~/.dotcode/daemon/` | Scheduler daemon jobs, state and run logs |
+| `~/.dotcode/browser-profile/` | Browser profile (logins) of the Browser tool |
 | `~/.dotcode/mcp.json` | User-scope MCP servers (`dotcode mcp add`) |
 | `~/.dotcode/audit/audit-YYYY-MM.jsonl` | Hash-chained audit log (when `audit.enabled`) |
 | `.mcp.json` | Project-scope MCP servers |

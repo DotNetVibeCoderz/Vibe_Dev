@@ -223,11 +223,39 @@ public sealed partial class AgentSession : IAsyncDisposable
         Emit(new ModeChangedEvent(mode.ToSetting()));
     }
 
+    /// <summary>The session runs on the "auto" model: each user prompt picks the model (see <see cref="AutoModelRouter"/>).</summary>
+    public bool AutoModel { get; internal set; }
+
     public void SetModel(string reference)
     {
         Model = Runtime.Router.Resolve(reference, Runtime.MainModelReference);
-        Store?.AppendModel(Model.Qualified);
+        AutoModel = Runtime.Router.IsAuto(reference, Runtime.MainModelReference);
+        Store?.AppendModel(AutoModel ? AutoModelRouter.Reference : Model.Qualified);
         Emit(new ModelChangedEvent(Model.Qualified));
+        if (AutoModel) Runtime.Router.Auto.RefreshProfilesInBackground();
+    }
+
+    /// <summary>"auto": picks the model for this prompt and switches to it (between turns only).</summary>
+    private void ApplyAutoModel(string prompt, IReadOnlyList<ContentPart>? attachments)
+    {
+        AutoChoice? choice;
+        try
+        {
+            choice = Runtime.Router.Auto.ChooseFor(prompt, attachments?.Any(a => a is ImagePart) == true, LastContextTokens, Mode == PermissionMode.Plan, Model.Qualified);
+        }
+        catch (InvalidOperationException) { return; }
+        if (choice is null) return;
+        if (!choice.Reference.Equals(Model.Qualified, StringComparison.OrdinalIgnoreCase))
+        {
+            try { Model = Runtime.Router.Resolve(choice.Reference, Runtime.MainModelReference); }
+            catch (InvalidOperationException ex)
+            {
+                Emit(new NoticeEvent(NoticeLevel.Warning, $"auto: could not use {choice.Reference}: {ex.Message}"));
+                return;
+            }
+            Emit(new ModelChangedEvent(Model.Qualified));
+        }
+        Emit(new NoticeEvent(NoticeLevel.Info, "auto: " + choice.Reason));
     }
 
     public void SetTodos(List<TodoItem> todos)
@@ -377,6 +405,7 @@ public sealed partial class AgentSession : IAsyncDisposable
         var lastText = "";
         var stop = StopReason.EndTurn;
         IsBusy = true;
+        if (AutoModel && !isMeta && prompt.Length > 0) ApplyAutoModel(prompt, attachments);
         RejectedThisTurn = false;
         if (!IsSubagent) UntrustedContentThisTurn = false;
         _stopHookRetries = 0;

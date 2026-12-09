@@ -24,6 +24,9 @@ DotCode reads your codebase, edits files, runs commands and tests, and explains 
 - **Full agent toolbox** — Read, Write, Edit, Glob, Grep, LSP (definitions, references, hover, diagnostics via language servers), Bash (Git Bash on Windows), PowerShell, background shells, WebFetch, WebSearch, TodoWrite, subagents (Agent), Skills, AskUserQuestion, plan mode, notebooks, MCP tools & resources.
 - **Safe by default** — permission modes (default, acceptEdits, plan, bypass via `--dangerously-skip-permissions`), Claude Code–compatible rules (`Bash(npm test:*)`, `Edit(/src/**)`, `WebFetch(domain:…)`), compound-command analysis, checkpoints and `/rewind`, hooks.
 - **Extensible and compatible** — skills (`SKILL.md`), custom commands, subagents, hooks, output styles, plugins & marketplaces, MCP servers (stdio / HTTP). Reads `CLAUDE.md`, `AGENTS.md` and `.claude/` so existing setups keep working.
+- **Auto model** — `--model auto` picks a model per prompt (cheap for simple asks, strong for hard work) from capability profiles filled from the internet; register new models by pasting any notes, a file or a URL (`dotcode models add`, or just ask).
+- **Computer use** — `Browser` (Chromium with a persistent login profile) and `Computer` (screenshots, mouse, keyboard for any desktop app) tools; can be turned off in settings.
+- **Scheduler daemon** — jobs that run without a session, installed as a user service locally or over SSH (`dotcode daemon install`, `dotcode schedule add`, `dotcode daemon status`).
 - **Headless & CI** — `dotcode -p` with text / json / stream-json output.
 - **Harness SDK** — `dotcode serve` (JSON-RPC 2.0 over stdio or WebSocket) with SDKs for **.NET** (also in-process), **TypeScript**, **Python**, **Go**, **Java** and **Rust**: custom tools, permission handlers, streaming events, BYOK.
 - **VS Code extension** — [DotCode on the Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=GravicodeStudios.dotcode-vscode): chat panel, permission prompts with diff preview, ask-about-selection (`code --install-extension GravicodeStudios.dotcode-vscode`).
@@ -120,6 +123,8 @@ Same typed API (following the GitHub Copilot SDK conventions) in [.NET](docs/en/
 | [SDK & protocol](docs/en/sdk.md) | [SDK & protokol](docs/id/sdk.md) |
 | [VS Code extension](docs/en/vscode.md) | [Ekstensi VS Code](docs/id/vscode.md) |
 | [Git worktrees](docs/en/worktrees.md) | [Git worktree](docs/id/worktree.md) |
+| [Scheduler daemon](docs/en/scheduler.md) | [Daemon penjadwal](docs/id/penjadwal.md) |
+| [Computer use: browser & desktop](docs/en/computer-use.md) | [Computer use](docs/id/computer-use.md) |
 | [Observability: audit log & OpenTelemetry](docs/en/observability.md) | [Observabilitas](docs/id/observabilitas.md) |
 | [Architecture](docs/en/architecture.md) | [Arsitektur](docs/id/arsitektur.md) |
 | [Development](docs/en/development.md) | [Pengembangan](docs/id/pengembangan.md) |

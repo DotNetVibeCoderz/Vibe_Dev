@@ -28,7 +28,7 @@ public sealed class CliOptions
     {
         var o = new CliOptions();
         var positional = new List<string>();
-        var subcommands = new HashSet<string> { "serve", "mcp", "plugin", "plugins", "config", "models", "doctor", "sessions", "update", "version", "help", "theme", "audit", "worktree", "worktrees", "workflow", "workflows" };
+        var subcommands = new HashSet<string> { "serve", "mcp", "plugin", "plugins", "config", "models", "doctor", "sessions", "update", "version", "help", "theme", "audit", "worktree", "worktrees", "workflow", "workflows", "daemon", "schedule", "schedules" };
         for (var i = 0; i < args.Length; i++)
         {
             var a = args[i];
@@ -177,6 +177,12 @@ public sealed class CliOptions
           plugin install|list|remove|enable|disable|marketplace …   Manage plugins
           config list|get|set                      View or change settings
           models                                   List models from configured providers
+          models add <text|file|url>               Register a provider/model from free-form details
+          models profiles [--refresh]              Capability scores used by the "auto" model
+          models auto "<prompt>"                   Show which model "auto" would pick
+          daemon status|install|start|stop|logs    Persistent scheduler daemon (--host user@host over SSH)
+          daemon uninstall [--purge]               Remove the service (--purge: also jobs, state, logs)
+          schedule add|list|remove|run|logs        Jobs run by the daemon (prompts or commands)
           sessions                                 List recent sessions for this directory
           theme list|set <name>                    List or set the UI theme
           doctor                                   Check the installation and configuration

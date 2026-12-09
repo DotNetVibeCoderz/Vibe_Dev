@@ -18,8 +18,12 @@
 | `TaskOutput`, `TaskStop` | Status/output shell, agent atau monitor latar belakang; menghentikannya | ✔ | |
 | `SendMessage`, `ListAgents` | Kirim pesan ke agent latar belakang (yang sudah selesai melanjutkan dengan konteksnya) atau ke sesi DotCode lain di mesin ini; daftar siapa yang bisa dikirimi | ✔ | |
 | `CronCreate`, `CronList`, `CronDelete`, `ScheduleWakeup` | Menjadwalkan prompt di sesi ini (cron, `/loop` yang mengatur jedanya sendiri); hanya mode interaktif | ✔ | |
+| `Scheduler` | Daemon penjadwal persisten (juga di mesin remote via SSH): install/uninstall, status, job — lihat [Daemon penjadwal](penjadwal.md) | status/list/logs | ✔ |
 | `WebFetch` | Ambil URL, ubah HTML ke markdown, jawab prompt dengan model cepat | ✔ | ✔ (per domain) |
 | `WebSearch` | Pencarian web (Tavily bila ada `TAVILY_API_KEY`, fallback DuckDuckGo) | ✔ | ✔ |
+| `Browser` | Mengoperasikan browser Chromium dengan profil login persisten — lihat [Computer use](computer-use.md) | snapshot/screenshot/tabs | ✔ (per domain) |
+| `Computer` | Screenshot, mouse dan keyboard untuk aplikasi desktop apa pun — lihat [Computer use](computer-use.md) | | ✔ |
+| `RegisterModel` | Mendaftarkan provider/model dari teks bebas, file atau URL (key disimpan di secret store) | dry run | ✔ |
 | `TodoWrite` | Mengelola daftar tugas yang terlihat (default) | ✔ | |
 | `TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet` | Daftar tugas terstruktur dengan id, pemilik dan dependensi (`addBlockedBy`); menggantikan TodoWrite dengan `"taskTools": true` | ✔ | |
 | `ToolSearch` | Memuat skema tool MCP yang ditunda sesuai kebutuhan (lihat di bawah) | ✔ | |

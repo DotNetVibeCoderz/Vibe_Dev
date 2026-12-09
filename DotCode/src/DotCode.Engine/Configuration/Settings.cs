@@ -73,6 +73,46 @@ public sealed class Settings
     public SandboxSettings? Sandbox { get; set; }
     /// <summary>Language servers for the LSP tool.</summary>
     public LspSettings? Lsp { get; set; }
+    /// <summary>The "auto" model: candidates and selection strategy.</summary>
+    public AutoModelSettings? AutoModel { get; set; }
+    /// <summary>Browser automation (Browser tool) and desktop control (Computer tool).</summary>
+    public ComputerUseSettings? ComputerUse { get; set; }
+}
+
+public sealed class AutoModelSettings
+{
+    /// <summary>Models to choose from (<c>provider:model</c>); default: every configured provider's models.</summary>
+    public List<string>? Candidates { get; set; }
+    /// <summary>"balanced" (default), "quality" (one tier up) or "economy" (one tier down).</summary>
+    public string? Strategy { get; set; }
+    /// <summary>Download public model metadata (models.dev, OpenRouter) for models DotCode doesn't know (default true).</summary>
+    public bool? FetchProfiles { get; set; }
+    /// <summary>Keep the current model while it is good enough, so prompt caches stay warm (default true).</summary>
+    public bool? Sticky { get; set; }
+}
+
+public sealed class ComputerUseSettings
+{
+    /// <summary>Set false to remove both the Browser and Computer tools.</summary>
+    public bool? Enabled { get; set; }
+    /// <summary>Set false to remove only the Computer tool (desktop screenshots, mouse and keyboard).</summary>
+    public bool? Desktop { get; set; }
+    /// <summary>Screenshots are scaled down to this width (default 1280) to save tokens.</summary>
+    public int? MaxScreenshotWidth { get; set; }
+    public BrowserSettings? Browser { get; set; }
+}
+
+public sealed class BrowserSettings
+{
+    /// <summary>Set false to remove only the Browser tool.</summary>
+    public bool? Enabled { get; set; }
+    /// <summary>Chrome/Edge/Chromium/Brave executable (default: first one found).</summary>
+    public string? Executable { get; set; }
+    /// <summary>Profile directory; logins made in the DotCode browser persist here (default ~/.dotcode/browser-profile).</summary>
+    public string? UserDataDir { get; set; }
+    /// <summary>Attach to an already running browser started with --remote-debugging-port (e.g. http://127.0.0.1:9222).</summary>
+    public string? CdpUrl { get; set; }
+    public bool? Headless { get; set; }
 }
 
 public sealed class LspSettings

@@ -196,7 +196,7 @@ internal sealed partial class App
                     try
                     {
                         _session.SetModel(args);
-                        Out([$"Set model to {t.B(_session.Model.Qualified)}"]);
+                        Out([$"Set model to {t.B(ModelLabel())}"]);
                     }
                     catch (InvalidOperationException ex) { Out([t.C(ex.Message, t.Error)]); }
                     return true;
@@ -707,6 +707,8 @@ internal sealed partial class App
 
     // ------------------------------------------------------------------ pickers
 
+    private string ModelLabel() => _session.AutoModel ? $"auto (starting with {_session.Model.Qualified}; switches per prompt)" : _session.Model.Qualified;
+
     private void OpenModelPicker()
     {
         var current = _session.Model.Qualified;
@@ -717,7 +719,13 @@ internal sealed partial class App
             if (!seen.Add(reference)) return;
             items.Add((reference + (reference == current ? " " + _theme.Glyphs.Check : ""), desc, reference));
         }
+        if (_session.AutoModel)
+        {
+            items.Add(("auto " + _theme.Glyphs.Check, $"picks a model per prompt (now {current})", "auto"));
+            seen.Add("auto");
+        }
         Add(current, "current");
+        Add("auto", "picks a model per prompt: cheap for simple asks, strong for hard ones");
         foreach (var role in ModelRouter.Roles)
             if (_runtime.Settings.Models?.GetValueOrDefault(role) is { } m) Add(m, $"{role} role");
         foreach (var (name, cfg) in _runtime.Router.Providers.Where(p => p.Key != "mock"))
@@ -727,7 +735,7 @@ internal sealed partial class App
             try
             {
                 _session.SetModel((string)v!);
-                Commit([_blocks.ResultPrefix(true) + $"Set model to {_theme.B(_session.Model.Qualified)}"]);
+                Commit([_blocks.ResultPrefix(true) + $"Set model to {_theme.B(ModelLabel())}"]);
             }
             catch (InvalidOperationException ex) { Commit(_blocks.ErrorBlock(ex.Message, _screen.ContentWidth)); }
             return true;
@@ -747,7 +755,7 @@ internal sealed partial class App
                     try
                     {
                         _session.SetModel((string)v!);
-                        Commit([_blocks.ResultPrefix(true) + $"Set model to {_theme.B(_session.Model.Qualified)}"]);
+                        Commit([_blocks.ResultPrefix(true) + $"Set model to {_theme.B(ModelLabel())}"]);
                     }
                     catch (InvalidOperationException ex) { Commit(_blocks.ErrorBlock(ex.Message, _screen.ContentWidth)); }
                     return true;

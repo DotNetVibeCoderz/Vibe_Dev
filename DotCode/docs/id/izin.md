@@ -48,6 +48,8 @@ Aturan memakai sintaks Claude Code `Tool` atau `Tool(spesifier)` di `permissions
 | `Edit(/src/**)` | Glob relatif root proyek (aturan `Edit` berlaku untuk Edit, Write, NotebookEdit) |
 | `Edit(//etc/**)` | Path absolut |
 | `WebFetch(domain:learn.microsoft.com)` | Domain dan subdomainnya |
+| `Browser(domain:github.com)`, `Computer` | Aksi browser di sebuah situs; kontrol desktop (lihat [Computer use](computer-use.md)) |
+| `Scheduler`, `RegisterModel` | Perubahan daemon; pendaftaran model |
 | `mcp__github`, `mcp__github__create_issue` | Semua tool server MCP, atau satu tool |
 | `Agent(Explore)`, `Skill(pdf)` | Tipe subagent, skill |
 

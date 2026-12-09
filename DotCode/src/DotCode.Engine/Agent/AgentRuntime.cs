@@ -162,8 +162,10 @@ public sealed class AgentRuntime : IAsyncDisposable
         var resolved = Router.Resolve(model ?? MainModelReference);
         if (Options.RecordTo is { } record)
             resolved = resolved with { Provider = new RecordingProvider(resolved.Provider, record) };
-        var session = new AgentSession(this, Guid.NewGuid().ToString(), resolved, parent: null);
-        if (persist && Options.PersistSession) session.Store = SessionStore.Create(Cwd, session.Id, resolved.Qualified);
+        var auto = Router.IsAuto(model ?? MainModelReference);
+        var session = new AgentSession(this, Guid.NewGuid().ToString(), resolved, parent: null) { AutoModel = auto };
+        if (auto) Router.Auto.RefreshProfilesInBackground();
+        if (persist && Options.PersistSession) session.Store = SessionStore.Create(Cwd, session.Id, auto ? AutoModelRouter.Reference : resolved.Qualified);
         return session;
     }
 
@@ -173,7 +175,11 @@ public sealed class AgentRuntime : IAsyncDisposable
         ResolvedModel resolved;
         try { resolved = Router.Resolve(Options.Model ?? loaded.Model ?? MainModelReference); }
         catch (InvalidOperationException) { resolved = Router.Resolve(MainModelReference); }
-        var session = new AgentSession(this, fork ? Guid.NewGuid().ToString() : loaded.Id, resolved, parent: null) { Title = loaded.Title };
+        var session = new AgentSession(this, fork ? Guid.NewGuid().ToString() : loaded.Id, resolved, parent: null)
+        {
+            Title = loaded.Title,
+            AutoModel = Router.IsAuto(Options.Model ?? loaded.Model ?? MainModelReference),
+        };
         session.Messages.AddRange(loaded.Messages);
         session.RestoreTodosFromHistory();
         if (Options.PersistSession)

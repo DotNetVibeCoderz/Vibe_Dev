@@ -49,6 +49,8 @@ Rules use Claude Code's syntax `Tool` or `Tool(specifier)` and live in `permissi
 | `Edit(//etc/**)` | Absolute path |
 | `Read(.env)` | Any `.env` under the working directory |
 | `WebFetch(domain:learn.microsoft.com)` | A domain and its subdomains |
+| `Browser(domain:github.com)`, `Computer` | Browser actions on a site; desktop control (see [Computer use](computer-use.md)) |
+| `Scheduler`, `RegisterModel` | Daemon changes; model registration |
 | `mcp__github`, `mcp__github__create_issue` | All tools of an MCP server, or one tool |
 | `Agent(Explore)`, `Skill(pdf)` | A subagent type, a skill |
 

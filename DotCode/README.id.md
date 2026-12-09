@@ -24,6 +24,9 @@ DotCode membaca codebase Anda, mengedit file, menjalankan perintah dan test, lal
 - **Tool agen lengkap** — Read, Write, Edit, Glob, Grep, LSP (definisi, referensi, hover, diagnostik lewat language server), Bash (Git Bash di Windows), PowerShell, shell latar belakang, WebFetch, WebSearch, TodoWrite, subagent, Skill, AskUserQuestion, plan mode, notebook, tool & resource MCP.
 - **Aman secara default** — mode izin (default, acceptEdits, plan, bypass lewat `--dangerously-skip-permissions`), aturan kompatibel Claude Code, analisis perintah majemuk, checkpoint dan `/rewind`, hooks.
 - **Dapat diperluas dan kompatibel** — skills (`SKILL.md`), command kustom, subagent, hooks, output style, plugin & marketplace, server MCP (stdio / HTTP). Membaca `CLAUDE.md`, `AGENTS.md`, dan `.claude/`.
+- **Model auto** — `--model auto` memilih model per prompt (murah untuk permintaan sederhana, kuat untuk pekerjaan berat) dari profil kapabilitas yang diisi dari internet; daftarkan model baru cukup dengan menempel catatan, file atau URL (`dotcode models add`, atau minta saja).
+- **Computer use** — tool `Browser` (Chromium dengan profil login persisten) dan `Computer` (screenshot, mouse, keyboard untuk aplikasi desktop apa pun); bisa dimatikan lewat setting.
+- **Daemon penjadwal** — job yang berjalan tanpa sesi, dipasang sebagai service user secara lokal atau via SSH (`dotcode daemon install`, `dotcode schedule add`, `dotcode daemon status`).
 - **Headless & CI** — `dotcode -p` dengan output text / json / stream-json.
 - **SDK harness** — `dotcode serve` (JSON-RPC 2.0 via stdio atau WebSocket) dengan SDK **.NET** (juga in-process), **TypeScript**, **Python**, **Go**, **Java**, dan **Rust**: tool kustom, handler izin, event streaming, BYOK.
 - **Ekstensi VS Code** — [DotCode di Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=GravicodeStudios.dotcode-vscode): panel chat, dialog izin dengan pratinjau diff, tanya-tentang-seleksi (`code --install-extension GravicodeStudios.dotcode-vscode`).
@@ -83,6 +86,8 @@ dotcode --dangerously-skip-permissions              # hanya untuk sandbox / CI
 | [SDK & protokol](docs/id/sdk.md) | [SDK & protocol](docs/en/sdk.md) |
 | [Ekstensi VS Code](docs/id/vscode.md) | [VS Code extension](docs/en/vscode.md) |
 | [Git worktree](docs/id/worktree.md) | [Git worktrees](docs/en/worktrees.md) |
+| [Daemon penjadwal](docs/id/penjadwal.md) | [Scheduler daemon](docs/en/scheduler.md) |
+| [Computer use: browser & desktop](docs/id/computer-use.md) | [Computer use](docs/en/computer-use.md) |
 | [Observabilitas: audit log & OpenTelemetry](docs/id/observabilitas.md) | [Observability](docs/en/observability.md) |
 | [Arsitektur](docs/id/arsitektur.md) | [Architecture](docs/en/architecture.md) |
 | [Pengembangan](docs/id/pengembangan.md) | [Development](docs/en/development.md) |
