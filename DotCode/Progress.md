@@ -194,3 +194,9 @@ Plan in [PLAN.md](PLAN.md#v09--persistent-scheduler-computer-use-auto-model-mode
 | Model registration | ✅ | `ModelSpecExtractor` (JSON, label lines, `.env`, curl, SDK snippets, key prefixes, host table, local ports, headings → several providers, skips realtime/search sections), `ModelRegistration` (secret store, merge, headers, verification), `dotcode models add`, `RegisterModel` tool |
 
 Verified: 269 xUnit tests (+44: `ModelAutoTests`, `DaemonAndComputerTests` incl. a fake CDP WebSocket server and PNG round-trip), NativeAOT win-x64 publish with zero IL warnings, AOT smoke run (desktop screenshot + window list, headless browser navigate/snapshot/click). Live checks with real providers: three providers extracted from one notes file and verified, `auto` picking a cheap model for simple prompts and a strong one for a hard refactor, a browser task and a Calculator desktop task end to end, daemon install/start/run-now/status/stop/uninstall on Windows. Not yet verified live: SSH remote, macOS/Linux desktop backends.
+
+### Native installers (2026-12-14)
+
+| Item | Status | Notes |
+|---|---|---|
+| Release installers | ✅ | `install/packaging/`: WiX v5 per-user `.msi` (win-x64/arm64; `%LOCALAPPDATA%\Programs\DotCode`, user PATH, Apps & Features, clean uninstall), `.pkg` (osx-arm64/x64, `/usr/local/bin`, restricted to the matching CPU), `.deb` + `.rpm` (linux-x64/arm64, `/usr/bin`). Built and install-tested in the `binaries` job, checksummed, attested and attached to the release. `dotcode update` points package-manager installs to the new package. Verified locally: MSI build, silent install, `dotcode --version`, uninstall cleanup. Not yet code-signed |

@@ -104,6 +104,11 @@ public static class Releases
             return (false, path, "DotCode runs on the .NET runtime here. Update the .NET tool with: dotnet tool update -g DotCode.Cli");
         if (path.Contains($"{Path.DirectorySeparatorChar}.dotnet{Path.DirectorySeparatorChar}tools", StringComparison.OrdinalIgnoreCase))
             return (false, path, "DotCode is installed as a .NET tool. Update it with: dotnet tool update -g DotCode.Cli");
+        // Installed by a system package (.deb / .rpm / macOS .pkg): the package manager owns the file.
+        if (OperatingSystem.IsLinux() && path == "/usr/bin/dotcode")
+            return (false, path, "DotCode was installed from a .deb/.rpm package. Download the new package from the releases page and install it: sudo apt install ./dotcode-<rid>.deb (or sudo dnf install ./dotcode-<rid>.rpm)");
+        if (OperatingSystem.IsMacOS() && path == "/usr/local/bin/dotcode" && File.Exists("/var/db/receipts/com.gravicode.dotcode.plist"))
+            return (false, path, "DotCode was installed from the macOS .pkg installer. Download the new dotcode-<rid>.pkg from the releases page and open it.");
         return (true, path, "");
     }
 

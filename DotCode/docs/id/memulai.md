@@ -25,6 +25,17 @@ Installer memilih rilis terbaru untuk platform Anda dan memverifikasinya dengan 
 - `DOTCODE_INSTALL_DIR=…` memilih folder;
 - `DOTCODE_NO_PATH=1` (Windows) tidak mengubah PATH.
 
+**Installer** — lebih suka installer biasa? Setiap [rilis](https://github.com/DotNetVibeCoderz/Vibe_Dev/releases?q=dotcode-v) menyediakan installer per platform:
+
+| Platform | File | Catatan |
+|---|---|---|
+| Windows | `dotcode-win-x64.msi`, `dotcode-win-arm64.msi` | Per-user, tanpa hak admin; terpasang di `%LOCALAPPDATA%\Programs\DotCode` dan ditambahkan ke PATH; uninstall lewat *Settings → Apps*. Senyap: `msiexec /i dotcode-win-x64.msi /qn` |
+| macOS | `dotcode-osx-arm64.pkg` (Apple Silicon), `dotcode-osx-x64.pkg` (Intel) | Memasang `/usr/local/bin/dotcode`. Lewat terminal: `sudo installer -pkg dotcode-osx-arm64.pkg -target /` |
+| Debian, Ubuntu | `dotcode-linux-x64.deb`, `dotcode-linux-arm64.deb` | `sudo apt install ./dotcode-linux-x64.deb` → `/usr/bin/dotcode`; hapus dengan `sudo apt remove dotcode` |
+| Fedora, RHEL, openSUSE | `dotcode-linux-x64.rpm`, `dotcode-linux-arm64.rpm` | `sudo dnf install ./dotcode-linux-x64.rpm` (atau `zypper install`) |
+
+Installer belum ditandatangani (code signing). Windows SmartScreen mungkin memberi peringatan: pilih *More info → Run anyway*. macOS mungkin memblokir paket: buka *System Settings → Privacy & Security* lalu pilih *Open Anyway*. Paket tercantum di `SHA256SUMS` dan punya attestation build-provenance seperti arsip. Untuk `.deb`/`.rpm`/`.pkg`, update dengan memasang paket yang lebih baru (`dotcode update` akan memberi tahu); instalasi `.msi` bisa diupdate dengan `dotcode update` atau `.msi` yang lebih baru.
+
 | Opsi lain | Perintah |
 |---|---|
 | Unduh manual | Ambil `dotcode-<rid>.tar.gz` / `.zip` dari [releases](https://github.com/DotNetVibeCoderz/Vibe_Dev/releases?q=dotcode-v), cek dengan `sha256sum -c SHA256SUMS --ignore-missing` |

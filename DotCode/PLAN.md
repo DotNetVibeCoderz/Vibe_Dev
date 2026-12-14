@@ -84,7 +84,7 @@ A workflow is a saved, ordered list of steps run by the engine, so it behaves th
 
 ## Ongoing backlog (from earlier plans)
 
-1. **Release engineering** — ⏳ code signing (Authenticode, Apple notarization), winget/Homebrew/apt, musl builds, npm/PyPI packages bundling the binary.
+1. **Release engineering** — ✅ native installers per platform (.msi, .pkg, .deb, .rpm) · ⏳ code signing (Authenticode, Apple notarization), winget/Homebrew/apt, musl builds, npm/PyPI packages bundling the binary.
 2. **Sandboxing** — ✅ per-domain network allowlist (v0.8) · ⏳ enforcing it on Linux (network namespace + socket bridge to the proxy), Windows file-system isolation (AppContainer), seccomp filters.
 3. **Providers** — ⏳ live-account verification of Bedrock / Vertex / Entra, Gemini context caching, capability auto-probing for compat servers, tokenizer-based counting.
 4. **SDKs** — ✅ WebSocket connect mode in every SDK (v0.8) · ⏳ schema-driven code generation, `wss://` in Rust.

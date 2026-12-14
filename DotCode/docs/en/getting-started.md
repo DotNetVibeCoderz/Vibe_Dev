@@ -25,6 +25,17 @@ The installers pick the latest release for your platform and verify it against t
 - `DOTCODE_INSTALL_DIR=…` chooses the folder;
 - `DOTCODE_NO_PATH=1` (Windows) leaves PATH alone.
 
+**Installers** — prefer a regular installer? Each [release](https://github.com/DotNetVibeCoderz/Vibe_Dev/releases?q=dotcode-v) has one per platform:
+
+| Platform | File | Notes |
+|---|---|---|
+| Windows | `dotcode-win-x64.msi`, `dotcode-win-arm64.msi` | Per-user, no admin rights; installs to `%LOCALAPPDATA%\Programs\DotCode` and adds it to PATH; uninstall from *Settings → Apps*. Silent: `msiexec /i dotcode-win-x64.msi /qn` |
+| macOS | `dotcode-osx-arm64.pkg` (Apple Silicon), `dotcode-osx-x64.pkg` (Intel) | Installs `/usr/local/bin/dotcode`. Command line: `sudo installer -pkg dotcode-osx-arm64.pkg -target /` |
+| Debian, Ubuntu | `dotcode-linux-x64.deb`, `dotcode-linux-arm64.deb` | `sudo apt install ./dotcode-linux-x64.deb` → `/usr/bin/dotcode`; remove with `sudo apt remove dotcode` |
+| Fedora, RHEL, openSUSE | `dotcode-linux-x64.rpm`, `dotcode-linux-arm64.rpm` | `sudo dnf install ./dotcode-linux-x64.rpm` (or `zypper install`) |
+
+The installers aren't code-signed yet. Windows SmartScreen may warn: choose *More info → Run anyway*. macOS may block the package: open *System Settings → Privacy & Security* and choose *Open Anyway*. Packages are listed in `SHA256SUMS` and have build-provenance attestations like the archives. With the `.deb`/`.rpm`/`.pkg`, update by installing the newer package (`dotcode update` tells you so); the `.msi` install updates with `dotcode update` or a newer `.msi`.
+
 | Other options | Command |
 |---|---|
 | Manual download | Grab `dotcode-<rid>.tar.gz` / `.zip` from the [releases](https://github.com/DotNetVibeCoderz/Vibe_Dev/releases?q=dotcode-v) and check it with `sha256sum -c SHA256SUMS --ignore-missing` |

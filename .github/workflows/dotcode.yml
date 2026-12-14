@@ -156,7 +156,7 @@ jobs:
           echo "Building DotCode $v"
       - name: Linux toolchain
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev rpm
       - name: NativeAOT publish
         shell: bash
         run: dotnet publish src/DotCode.Cli -c Release -r ${{ matrix.rid }} -o out/${{ matrix.rid }} -p:DebugType=none -p:Version=${{ steps.version.outputs.version }}
@@ -184,6 +184,38 @@ jobs:
             tar -czf dist/dotcode-${{ matrix.rid }}.tar.gz -C pkg .
           fi
           ls -la dist
+      # Native installers: .msi (Windows, per-user), .pkg (macOS), .deb + .rpm (Linux).
+      - name: Installer (Windows .msi)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./install/packaging/build-msi.ps1 -BinDir pkg -Rid ${{ matrix.rid }} -Version ${{ steps.version.outputs.version }} -OutDir dist
+          $msi = (Resolve-Path "dist/dotcode-${{ matrix.rid }}.msi").Path
+          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msi install failed: $($p.ExitCode)" }
+          & "$env:LOCALAPPDATA\Programs\DotCode\dotcode.exe" --version
+          $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or (Test-Path "$env:LOCALAPPDATA\Programs\DotCode\dotcode.exe")) { throw "msi uninstall failed" }
+      - name: Installer (macOS .pkg)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          sh install/packaging/build-pkg.sh pkg ${{ matrix.rid }} ${{ steps.version.outputs.version }} dist
+          pkgutil --payload-files dist/dotcode-${{ matrix.rid }}.pkg | grep -q usr/local/bin/dotcode
+          if [ "${{ matrix.rid }}" = osx-arm64 ]; then
+            sudo installer -pkg dist/dotcode-${{ matrix.rid }}.pkg -target /
+            /usr/local/bin/dotcode --version
+          fi
+      - name: Installer (Linux .deb / .rpm)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sh install/packaging/build-linux.sh pkg ${{ matrix.rid }} ${{ steps.version.outputs.version }} dist
+          sudo dpkg -i dist/dotcode-${{ matrix.rid }}.deb
+          dotcode --version
+          sudo dpkg -r dotcode
+          rpm -qip dist/dotcode-${{ matrix.rid }}.rpm
+          rpm -qlp dist/dotcode-${{ matrix.rid }}.rpm | grep -q /usr/bin/dotcode
       - uses: actions/upload-artifact@v4
         with:
           name: dotcode-${{ matrix.rid }}
@@ -225,6 +257,10 @@ jobs:
           subject-path: |
             assets/dotcode-*.zip
             assets/dotcode-*.tar.gz
+            assets/dotcode-*.msi
+            assets/dotcode-*.pkg
+            assets/dotcode-*.deb
+            assets/dotcode-*.rpm
       - name: Add installers
         run: cp DotCode/install/install.sh DotCode/install/install.ps1 assets/
         working-directory: .
@@ -330,11 +366,17 @@ jobs:
           \`\`\`powershell
           irm https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/DotCode/install/install.ps1 | iex
           \`\`\`
+          **Installers** (below): Windows \`dotcode-win-x64.msi\` / \`dotcode-win-arm64.msi\` (per-user, no admin) ·
+          macOS \`dotcode-osx-arm64.pkg\` (Apple Silicon) / \`dotcode-osx-x64.pkg\` (Intel) ·
+          Linux \`sudo apt install ./dotcode-linux-x64.deb\` or \`sudo dnf install ./dotcode-linux-x64.rpm\` (also \`-arm64\`).
+          The installers are not code-signed yet: on Windows choose *More info → Run anyway*; on macOS open
+          *System Settings → Privacy & Security → Open Anyway*.
+
           **.NET tool:** \`dotnet tool install -g DotCode.Cli\` · **Update:** \`dotcode update\`
 
           **VS Code extension:** \`code --install-extension GravicodeStudios.dotcode-vscode\` (Marketplace), or \`dotcode-vscode.vsix\` below.
 
-          Every archive is listed in \`SHA256SUMS\` (the installers and \`dotcode update\` verify it) and has a build-provenance
+          Every archive and installer is listed in \`SHA256SUMS\` (the installers and \`dotcode update\` verify it) and has a build-provenance
           attestation: \`gh attestation verify dotcode-linux-x64.tar.gz --repo ${GITHUB_REPOSITORY}\`. SBOM: \`dotcode-sbom.spdx.json\`.
 
           *Built by Gravicode Studios, led by Kang Fadhil.*
@@ -346,6 +388,10 @@ jobs:
           files: |
             dist/dotcode-*.zip
             dist/dotcode-*.tar.gz
+            dist/dotcode-*.msi
+            dist/dotcode-*.pkg
+            dist/dotcode-*.deb
+            dist/dotcode-*.rpm
             dist/SHA256SUMS
             dist/dotcode-sbom.spdx.json
             dist/install.sh
