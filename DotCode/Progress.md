@@ -1,6 +1,6 @@
 # DotCode — Progress / Progres
 
-*Last updated: 2026-12-09 · v0.9.0 released (includes v0.5–v0.9)* — Legend: ✅ done · 🟡 partial · ⏳ planned
+*Last updated: 2026-12-14 · v0.9.1 released (includes v0.5–v0.9.1)* — Legend: ✅ done · 🟡 partial · ⏳ planned
 
 > 🇮🇩 Dokumen ini melacak progres implementasi terhadap requirement ([requirements.md](requirements.md)) dan desain ([solution-design.md](solution-design.md)). Rencana ke depan ada di [PLAN.md](PLAN.md).
 
@@ -195,7 +195,7 @@ Plan in [PLAN.md](PLAN.md#v09--persistent-scheduler-computer-use-auto-model-mode
 
 Verified: 269 xUnit tests (+44: `ModelAutoTests`, `DaemonAndComputerTests` incl. a fake CDP WebSocket server and PNG round-trip), NativeAOT win-x64 publish with zero IL warnings, AOT smoke run (desktop screenshot + window list, headless browser navigate/snapshot/click). Live checks with real providers: three providers extracted from one notes file and verified, `auto` picking a cheap model for simple prompts and a strong one for a hard refactor, a browser task and a Calculator desktop task end to end, daemon install/start/run-now/status/stop/uninstall on Windows. Not yet verified live: SSH remote, macOS/Linux desktop backends.
 
-### Native installers (2026-12-14)
+### v0.9.1 — Native installers (2026-12-14)
 
 | Item | Status | Notes |
 |---|---|---|
