@@ -63,6 +63,8 @@ cd your-project
 dotcode
 ```
 
+**Prefer a regular installer?** Every [release](https://github.com/DotNetVibeCoderz/Vibe_Dev/releases?q=dotcode-v) ships one per platform: **Windows** `dotcode-win-x64.msi` / `dotcode-win-arm64.msi` (per-user, no admin) · **macOS** `dotcode-osx-arm64.pkg` (Apple Silicon) / `dotcode-osx-x64.pkg` (Intel) · **Linux** `dotcode-linux-x64.deb` / `.rpm` (also `arm64`). Details: [Getting started → Install](docs/en/getting-started.md#1-install).
+
 ```bash
 dotcode --model deepseek:deepseek-v4-flash         # pick a model
 dotcode -p "summarize recent changes" --output-format json

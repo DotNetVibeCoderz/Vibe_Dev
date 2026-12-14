@@ -63,6 +63,8 @@ cd proyek-anda
 dotcode
 ```
 
+**Lebih suka installer biasa?** Setiap [rilis](https://github.com/DotNetVibeCoderz/Vibe_Dev/releases?q=dotcode-v) menyediakan installer per platform: **Windows** `dotcode-win-x64.msi` / `dotcode-win-arm64.msi` (per-user, tanpa admin) · **macOS** `dotcode-osx-arm64.pkg` (Apple Silicon) / `dotcode-osx-x64.pkg` (Intel) · **Linux** `dotcode-linux-x64.deb` / `.rpm` (juga `arm64`). Detail: [Memulai → Instalasi](docs/id/memulai.md#1-instalasi).
+
 ```bash
 dotcode --model deepseek:deepseek-v4-flash
 dotcode -p "ringkas perubahan terbaru" --output-format json
